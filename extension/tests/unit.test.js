@@ -74,6 +74,16 @@ test('CSV log lists every object', () => {
   assert.equal(C.summarize(run).counts.pending, 1);
 });
 
+test('docs link points at the published guide', () => {
+  const root = path.join(__dirname, '..', '..');
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const host = read('CNAME').trim();
+  assert.ok(read('extension/app.html').includes(`href="https://${host}/guide.html#use"`));
+  assert.ok(read('guide.html').includes('id="use"'));
+  assert.ok(read('index.html').includes('href="guide.html"'));
+  assert.match(read('.github/workflows/pages.yml'), /cp .*guide\.html/);
+});
+
 test('manifest is minimal and closed to websites', () => {
   const dir = path.join(__dirname, '..');
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));

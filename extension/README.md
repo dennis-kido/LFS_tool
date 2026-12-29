@@ -13,6 +13,9 @@ using the session you are already signed in with.
 
 ## Use
 
+The **Docs** link in the extension opens the full guide (`guide.html` on the website).
+
+
 1. Enter the organisation and repository.
 2. Paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line (up to 5,000).
 3. Start with **Dry run**, which only searches. Then try **Delete** on one or two objects before a large batch.
