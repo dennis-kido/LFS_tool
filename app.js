@@ -148,6 +148,6 @@
 
   downloadConverted.addEventListener("click", function () {
     if (!current) return;
-    downloadText(current.stem + ".converted.txt", current.convertedText);
+    downloadText(current.stem + ".converted.txt", current.convertedDownloadText);
   });
 })();

@@ -906,6 +906,7 @@
       convertedText: converted,
       objects: objects,
       objectsText: objectsToTxt(objects),
+      convertedDownloadText: objectsToTxt(objects),
       objectCount: objects.length,
       empty: text.length === 0,
     };

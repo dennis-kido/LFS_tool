@@ -1,0 +1,31 @@
+classification,sha256,bytes,example_path,remote_branch_or_tag_tips,local_LFS_cache
+KEEP,8e0bd09be886dbd3f03e2e0274de5a1088a7d736a15f5058b9e9fce233be901e,176432216,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,1,True
+KEEP,c8378fce109aa677f59e4e0b00083768eb3d1d857dd1a54910550771edc24abf,642958592,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,1,True
+KEEP,baf2a6d6bdba184c819137b95a0af0f6d48a5196cb4d3b1c21098ce554d4c2da,105895547,assets/allpa-35l/back/allpa-35l-back.psd,21,True
+KEEP,8291b65fb9668ef893d184dbdfe32970cdc2497f0a867c93998f934fa8b96b5f,82566679,assets/allpa-35l/front/allpa-35l-front.psd,21,True
+KEEP,1a5bda490b7baac47a63c9c3dd52423aa8f3527a52648e9211306e1e7e3eca34,2066544154,assets/allpa-42l/back/allpa-42l-back-shared-controls.psd,1,True
+KEEP,9850ea9ffaf17ed819c17bd0ddaa087866e5bdd2887a3e072b4f8578f9a1fcf8,607977627,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,1,True
+HISTORICAL - review only,4f59d2260b9945cacda617f37dec1f95f1010157f840004b97d66e36f7fa4d3d,174410289,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,0,True
+HISTORICAL - review only,e01b96439e6fbe3df8051dda5997f5a26e465a4b57483a8105638047d0820a7e,643863114,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,0,True
+HISTORICAL - review only,c5a6c5a10797b155b8133414fd43ada3cacfb082e4157e591435739f6a11c5d6,2064037018,assets/allpa-42l/back/allpa-42l-back-shared-controls.psd,0,True
+HISTORICAL - review only,127c744dd2687e6c5bd7def44023e7c70378bd4e82fda24e2d61e9bdf2af89e2,607246888,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,0,True
+HISTORICAL - review only,cb763ab8a55b901e6fbc701171feb0e3a3343d4d964849ff4e29892be3effdbe,691009922,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,0,False
+HISTORICAL - review only,aae375743e42ec818b46ff812dd45679d38e7a36c868d362ec58516594cf3459,607244378,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,0,False
+HISTORICAL - review only,c752c660d6b54c6d444bb0005d0ed69c41473ea78c3379a017413f19d63cf270,662526291,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,0,False
+HISTORICAL - review only,214b2e8c826bedd5c1f1cecdea4d7206868cbe78be1287ae6aa9535bcc8c7c57,643826339,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,0,False
+HISTORICAL - review only,d787e9a825ac4be72d4d31498abf83906916cd4df3d13e596198fb84badf934d,606784685,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,0,False
+HISTORICAL - review only,7cbb54825e6cb0a49f904de4b439af18669eeea01dbd56c384d3ded162096730,607081196,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,0,False
+HISTORICAL - review only,0308b5f363ff396c3b16f9614f088bf4efcb1ce39e64938e504a2115a0b38695,108174630,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,0,False
+HISTORICAL - review only,0d3bdfd6d15faf9d2bc17fdc0af45231ba0b07404a9c9a9984eba037d9822d32,608078635,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,0,False
+HISTORICAL - review only,17abc7a162b11d32262827d5b977b238cd9088439e69e80ce33bf7e68f099eaf,2064060410,assets/allpa-42l/back/allpa-42l-back-shared-controls.psd,0,False
+HISTORICAL - review only,162e9499e0bac0ac72684fb98637ba63957ee594f4fc6aa7b33a05eb021643b2,607149710,assets/allpa-42l/front/allpa-42l-front-shared-controls.psd,0,False
+HISTORICAL - review only,a18eb272f174a2d7ffdc06bd9b077d526029db97dfc32edf3ccd34dd27dad355,108169374,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,0,False
+HISTORICAL - review only,a40d1299b7c5de86ee4e28cc8ac00163a06eb8a9e54b30885150651c2ed25003,608085214,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,0,False
+HISTORICAL - review only,09e2bd7a92f37d55d803ee1b37da5869680685bc8911a31bf00c8eb81706701d,98293917,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,0,False
+HISTORICAL - review only,de9574a515c163e5c6bfc10fe2b0ce776af46a65cd7edd03770ee0370f2cf82b,597246502,assets/allpa-28l/front/allpa-28l-front-shared-controls.psd,0,False
+HISTORICAL - review only,fc24a4f6a642643923ed737c1d553b01990eeef6a852759f16948b057c463708,96135187,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,0,False
+HISTORICAL - review only,a0247a3a4a93a93a2319fbd432c5238192e0a779693d7e9d0216ed445f08d6c0,95824865,assets/allpa-28l/back/allpa-28l-back-shared-controls.psd,0,False
+HISTORICAL - review only,2db256320837be73e6fc5490961bfbbe4e7988b0127d69ae79a8181fa9d45c62,101037510,back.psd,0,False
+HISTORICAL - review only,9ca9dec67a85837db23ad14c960c77ca698696cf845b889fa0f02577a9312200,82552021,front.psd,0,False
+HISTORICAL - review only,e4fc46feff4eeef61086882178392c7b14956e31754274e27145f1913515e279,105895619,back.psd,0,False
+HISTORICAL - review only,96fe472d4d50b6041abce7a77ac074ec94ef50031e925deb0c684e636b591af3,82561707,front.psd,0,False
