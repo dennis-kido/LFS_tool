@@ -1,33 +1,43 @@
-// Runs only on the LFS tool website. Passes object IDs to the extension for
-// prefilling, and only while the user is clicking the handoff button.
+// Runs only on the LFS tool website. Passes object IDs or a purge request to the
+// extension for the user to review there, and only while the user is clicking
+// the matching button. Nothing sent from here can start a run.
 (function () {
   'use strict';
   const root = document.documentElement;
-  let armed = false;
+  let armed = '';
   let busy = false;
 
   // Capture runs before the page's own handler, which must hand over synchronously.
   window.addEventListener('click', (e) => {
-    const button = e.isTrusted && e.target instanceof Element ? e.target.closest('button#use-deleter') : null;
+    const button = e.isTrusted && e.target instanceof Element ? e.target.closest('button#use-deleter, button#purge-continue') : null;
     if (!button) return;
-    armed = true;
-    setTimeout(() => { armed = false; }, 0);
+    armed = button.id;
+    setTimeout(() => { armed = ''; }, 0);
   }, true);
 
-  const answer = (result) => document.dispatchEvent(new CustomEvent('lfs-deleter:result', { detail: JSON.stringify(result) }));
+  function bridge(event, buttonId, resultEvent, toMessage) {
+    const answer = (result) => document.dispatchEvent(new CustomEvent(resultEvent, { detail: JSON.stringify(result) }));
+    document.addEventListener(event, async (e) => {
+      if (armed !== buttonId || busy || typeof e.detail !== 'string') return;
+      armed = '';
+      busy = true;
+      try {
+        answer(await chrome.runtime.sendMessage(toMessage(e.detail)));
+      } catch (err) {
+        answer({ ok: false, error: 'The extension was updated or reloaded. Reload this page and try again.' });
+      } finally {
+        busy = false;
+      }
+    });
+  }
 
-  document.addEventListener('lfs-deleter:handoff', async (e) => {
-    if (!armed || busy || typeof e.detail !== 'string') return;
-    armed = false;
-    busy = true;
-    try {
-      answer(await chrome.runtime.sendMessage({ type: 'handoff', text: e.detail }));
-    } catch (err) {
-      answer({ ok: false, error: 'The extension was updated or reloaded. Reload this page and try again.' });
-    } finally {
-      busy = false;
-    }
+  bridge('lfs-deleter:handoff', 'use-deleter', 'lfs-deleter:result', (text) => ({ type: 'handoff', text }));
+  bridge('lfs-deleter:purge', 'purge-continue', 'lfs-deleter:purge-result', (detail) => {
+    let d = {};
+    try { d = JSON.parse(detail) || {}; } catch (err) { /* rejected by the extension */ }
+    return { type: 'purgeHandoff', link: d.link, acknowledged: d.acknowledged };
   });
 
   root.setAttribute('data-lfs-deleter', 'ready');
+  root.setAttribute('data-lfs-deleter-purge', 'ready');
 })();

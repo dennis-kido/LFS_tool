@@ -112,7 +112,7 @@ test('purge rules', () => {
     assert.ok(C.isForbiddenAction(C.PURGE.label, mode));
     assert.notEqual(C.confirmProblem(C.PURGE.question, A, mode), '');
   }
-  const html = fs.readFileSync(path.join(__dirname, '..', 'app.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
   assert.equal((html.match(/type="checkbox"/g) || []).length, C.PURGE.acknowledgements);
   const ok = { status: 200, expectedPage: true, messages: [], errors: [] };
   assert.equal(C.purgeOutcome(ok), 'unknown');
@@ -150,6 +150,7 @@ test('docs link points at the published guide', () => {
   assert.ok(read('guide.html').includes('id="use"'));
   assert.ok(read('index.html').includes('href="guide.html"'));
   assert.match(read('.github/workflows/pages.yml'), /cp .*guide\.html/);
+  assert.match(read('.github/workflows/pages.yml'), /cp extension\/core\.js/);
 });
 
 test('manifest is minimal and closed to websites', () => {

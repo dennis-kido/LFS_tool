@@ -344,3 +344,101 @@ button.secondary {
     margin-bottom: 0.7rem;
   }
 }
+
+button.danger {
+  background: var(--danger);
+  white-space: nowrap;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.purge-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.purge-panel h2 {
+  margin-bottom: 0.3rem;
+}
+
+.purge-panel p.muted {
+  margin: 0;
+}
+
+#purge-dialog {
+  width: min(36rem, calc(100% - 1.5rem));
+  max-height: calc(100% - 1.5rem);
+  overflow: auto;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.4rem 1.5rem;
+  box-shadow: var(--shadow);
+  line-height: 1.45;
+}
+
+#purge-dialog::backdrop {
+  background: rgba(28, 25, 21, 0.5);
+}
+
+#purge-dialog h2 {
+  margin: 0;
+}
+
+#purge-dialog .actions {
+  justify-content: flex-end;
+  margin: 1.2rem 0 0;
+}
+
+.purge-label {
+  display: block;
+  margin: 1.1rem 0 0.35rem;
+  font-weight: bold;
+}
+
+#purge-link {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #b7aa96;
+  border-radius: 0.6rem;
+  background: #fff;
+  font: inherit;
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+}
+
+.purge-repo {
+  margin: 0.4rem 0 1rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.purge-repo.bad {
+  color: var(--danger);
+}
+
+.purge-repo strong {
+  color: var(--ink);
+}
+
+.purge-check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  margin: 0.7rem 0;
+  cursor: pointer;
+}
+
+.purge-check input {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0.2rem 0 0;
+  accent-color: var(--danger);
+}
