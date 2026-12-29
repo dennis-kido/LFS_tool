@@ -252,7 +252,6 @@
     cancel: 'Cancel',
     confirm: 'Delete LFS objects',
     acknowledgements: 3,
-    requestTtlMs: 15 * 60 * 1000,
   };
   const PURGE_OUTCOMES = {
     not_sent: 'Not submitted',
@@ -260,8 +259,6 @@
     error: 'stafftools reported an error',
     unknown: 'Outcome unknown',
   };
-
-  const purgeAskLive = (ask) => !!ask && Date.now() - ask.at < PURGE.requestTtlMs;
 
   // The purge form must post to a recognisable bulk LFS removal under this repository.
   function purgeTargetProblem(target, org, repo, method) {
@@ -410,7 +407,7 @@
     ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo, parseRepoLink,
-    PURGE, PURGE_OUTCOMES, purgeAskLive, purgeTargetProblem, purgeOutcome,
+    PURGE, PURGE_OUTCOMES, purgeTargetProblem, purgeOutcome,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,
   };
   root.LfsCore = api;

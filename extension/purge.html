@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Purge all LFS objects</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="popup">
+<main>
+  <div class="topbar">
+    <h1>Purge all LFS objects</h1>
+    <span id="status" class="pill plain" hidden></span>
+  </div>
+  <p id="error" class="banner error" role="alert" hidden></p>
+
+  <form id="ask" autocomplete="off">
+    <p class="banner error">This will purge all LFS objects.</p>
+    <div class="repofield">
+      <label for="repolink">Repository link</label>
+      <input id="repolink" aria-describedby="repoinfo" spellcheck="false" placeholder="https://github.com/octo-org/octo-repo" autofocus>
+      <p id="repoinfo" aria-live="polite"></p>
+    </div>
+    <label class="choice"><input type="checkbox"> <span>The requester is an admin or owner of the repository.</span></label>
+    <label class="choice"><input type="checkbox"> <span>The customer understands deletion is permanent, and that any commits still referencing these objects will show missing LFS files.</span></label>
+    <label class="choice"><input type="checkbox"> <span>The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.</span></label>
+    <p id="replaces" class="muted" hidden></p>
+    <div class="row end">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="button" id="go" class="danger solid" disabled>Purge</button>
+    </div>
+  </form>
+
+  <section id="outcome" hidden>
+    <h2 id="target"></h2>
+    <p id="step" class="muted"></p>
+    <p id="message" class="banner" role="status" hidden></p>
+    <dl id="result" class="purge-result"></dl>
+    <div class="row end"><button type="button" id="close">Close</button></div>
+  </section>
+</main>
+<script src="core.js"></script>
+<script src="purge.js"></script>
+</body>
+</html>

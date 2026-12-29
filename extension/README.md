@@ -26,7 +26,7 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
    - The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.
 5. To undo a finished delete run, click **Restore … deleted objects**. To restore any list, choose **Restore** mode.
 6. Use **Pause**, **Resume** and **Stop** at any time, and **Download results (CSV)** for the per-object log.
-7. To purge everything, click **Purge all** on the website. Enter the repository link and tick the last three confirmations above. The extension then shows the target and waits for the full `org/repo` to be typed exactly.
+7. To purge everything, click **Purge all** on the website. In the extension window that opens, enter the repository link, tick the last three confirmations above and click **Purge**. There is no second confirmation.
 
 ## What it does for each ID
 
@@ -48,7 +48,7 @@ Dry run, Delete and Restore never use Purge LFS objects. No mode uses Restore LF
 
 Only a confirmed purge can use the Danger Zone **Purge LFS objects** control. It has its own command and page actions, and per-object modes also refuse any request identical to the purge request.
 
-- The website can only create a pending request, on a real click. The request works once, expires after 15 minutes, and does nothing until the user confirms it on the extension's own page.
+- The website can only ask, on a real click, for the purge window (`purge.html`) to open. It passes no input and cannot read or control that window. Only that window can start a purge, once. The result is shown there and on the extension's main screen.
 
 - It requires exactly one such control in the Danger Zone, opening a dialog titled "Purge LFS objects" that asks "Are you sure you want to remove all LFS objects from this repository's network?" and offers **Cancel** and **Delete LFS objects**.
 - The form must post, with a CSRF token, to a recognisable bulk LFS removal path under the same repository that no other control uses. Anything missing or ambiguous is refused and nothing is sent. These rules are fixed in `core.js` and `page.js`.
@@ -61,9 +61,9 @@ Only a confirmed purge can use the Danger Zone **Purge LFS objects** control. It
 
 ## Permissions
 
-A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**. It can only prefill the form, or pass on a purge request for the user to confirm in the extension.
+A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**. It can only prefill the form or ask for the purge window to open. After an install or update it is also added to website tabs that are already open.
 
-`storage` (run progress and settings, kept locally), `scripting`, and access to `https://admin.github.com` only. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials, and websites cannot start or control a run.
+`storage` (run progress and settings, kept locally), `scripting`, access to `https://admin.github.com`, and access to the website so open tabs reconnect after an install or update. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials, and websites cannot start or control a run.
 
 ## Tests
 

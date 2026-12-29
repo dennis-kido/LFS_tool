@@ -83,28 +83,10 @@
           </div>
           <button id="open-purge" type="button" class="danger">Purge all</button>
         </div>
-        <p id="purge-done" class="handoff-status ok" role="status" hidden></p>
-      </section>
-
-      <dialog id="purge-dialog" aria-labelledby="purge-dialog-heading">
-        <h2 id="purge-dialog-heading">Purge all LFS objects</h2>
-        <p class="handoff-status error">This removes every LFS object from the repository's network. The extension can't undo it.</p>
-        <label for="purge-link" class="purge-label">Repository link</label>
-        <input id="purge-link" type="text" autocomplete="off" spellcheck="false" aria-describedby="purge-repo" placeholder="https://github.com/octo-org/octo-repo" />
-        <p id="purge-repo" class="purge-repo" aria-live="polite"></p>
-        <label class="purge-check"><input type="checkbox" /> <span>The requester is an admin or owner of the repository.</span></label>
-        <label class="purge-check"><input type="checkbox" /> <span>The customer understands deletion is permanent, and that any commits still referencing these objects will show missing LFS files.</span></label>
-        <label class="purge-check"><input type="checkbox" /> <span>The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.</span></label>
-        <p class="muted">Next, the LFS Object Deleter opens and asks you to type the full repository name. Nothing is purged until you confirm there.</p>
         <p id="purge-status" class="handoff-status" role="status" hidden></p>
-        <div class="actions">
-          <button id="purge-cancel" type="button" class="secondary">Cancel</button>
-          <button id="purge-continue" type="button" class="danger" disabled>Continue in extension</button>
-        </div>
-      </dialog>
+      </section>
     </main>
     <script src="lfs-core.js"></script>
-    <script src="extension/core.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
