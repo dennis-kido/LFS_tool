@@ -55,7 +55,7 @@ jobs:
       - name: Stage upload page
         run: |
           mkdir -p _site
-          cp index.html guide.html app.js lfs-core.js styles.css .nojekyll _site/
+          cp index.html guide.html lfs-object-deleter.zip app.js lfs-core.js styles.css .nojekyll _site/
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
