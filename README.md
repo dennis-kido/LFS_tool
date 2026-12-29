@@ -83,26 +83,21 @@ python3 -m unittest discover -s tests -v
 
 The same detection, conversion, and extraction also run in the browser. Uploaded files stay on the local machine; the page does not send them to a server.
 
+The upload page is `index.html` at the repository root, with `styles.css`, `lfs-core.js`, and `app.js` beside it.
+
 Open the static site locally from the repository root:
 
 ```bash
-python3 -m http.server -d docs 8080
+python3 -m http.server 8080
 ```
 
 Then visit http://127.0.0.1:8080/. Choose or drop a customer file to see the detected format, object count, and object list. Download `*.lfs-objects.txt` for the unique SHA-256 IDs, and `*.converted.txt` for the converted document.
 
-The intended GitHub Pages URL is:
+GitHub Pages publishes this repository from `main` at `/`, so the project URL is the upload page:
 
-https://v-denniskamaa.github.io/LFS_tool/
+https://dennis-kido.github.io/LFS_tool/
 
-Pushes to `main` run `.github/workflows/pages.yml`, which tests the CLI and browser extractor, then deploys the `docs/` site.
-
-GitHub Pages is not enabled on this repository yet. The owner needs to turn it on:
-
-1. Open **Settings → Pages**.
-2. Set **Source** to **GitHub Actions**.
-3. If the repository stays private, confirm the GitHub plan allows Pages for private repositories. Otherwise make the repository public, or the Pages URL will keep returning 404.
-4. After the workflow on `main` succeeds, the site is served at the URL above.
+Pushes to `main` rebuild that legacy Pages site. `.github/workflows/pages.yml` still tests the CLI and browser extractor. If Pages is later switched to GitHub Actions, the workflow stages the same root files so the project URL stays the upload page.
 
 ## Browser and CLI match check
 

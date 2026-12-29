@@ -11,7 +11,7 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const SAMPLES = path.join(ROOT, "samples");
-const api = require(path.join(ROOT, "docs", "lfs-core.js"));
+const api = require(path.join(ROOT, "lfs-core.js"));
 
 function runCli(filePath, outputDir) {
   const result = spawnSync(

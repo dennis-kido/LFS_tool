@@ -6,3 +6,4 @@ lfs-output/
 venv/
 *.egg-info/
 .pytest_cache/
+_site/
