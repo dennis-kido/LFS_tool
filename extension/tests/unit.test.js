@@ -56,6 +56,19 @@ test('confirmation screening', () => {
   }
 });
 
+test('restore screening', () => {
+  const base = 'https://admin.github.com/stafftools/repositories/o/r/large_files';
+  assert.equal(C.targetProblem(`${base}/${A}/restore`, 'o', 'r', A, 'restore'), '');
+  assert.equal(C.targetProblem(`${base}/${A}/unarchive`, 'o', 'r', A, 'restore'), '');
+  for (const t of ['purge', 'restore_all', 'restore_lfs_objects', `${A}/delete`, `${B}/restore`]) assert.notEqual(C.targetProblem(`${base}/${t}`, 'o', 'r', A, 'restore'), '', t);
+  for (const ok of ['Are you sure?', 'Restore this deleted file?', `Are you sure you want to restore ${A}?`]) assert.equal(C.confirmProblem(ok, A, 'restore'), '', ok);
+  for (const bad of ['Restore all objects?', 'Restore LFS objects?', 'Purge this?', 'Are you sure you want to delete this file?', 'Delete this file?']) assert.notEqual(C.confirmProblem(bad, A, 'restore'), '', bad);
+  assert.equal(C.mergeConfig({ text: { restoreConfirmButtons: ['Delete'] } }).ok, false);
+  const run = { mode: 'delete', status: 'stopped', results: [{ id: A, status: 'deleted' }, { id: B, status: 'already_deleted' }] };
+  assert.deepEqual(C.restorableIds(run), [A]);
+  assert.deepEqual(C.restorableIds({ ...run, status: 'paused' }), []);
+});
+
 test('config validation keeps safety limits', () => {
   assert.ok(C.mergeConfig(C.DEFAULT_CONFIG).ok);
   assert.deepEqual(C.mergeConfig({ timing: { settleMs: 400, deleteTimeoutMs: 10000 } }).config, C.DEFAULT_CONFIG);

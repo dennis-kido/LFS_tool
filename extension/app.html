@@ -13,7 +13,7 @@
       <h1>LFS Object Deleter</h1>
       <a class="docs-link" href="https://lfs-tool.denniskariuki.com/guide.html#use" target="_blank" rel="noopener noreferrer">Docs</a>
     </div>
-    <p class="muted">Searches and deletes Git LFS objects one at a time on the stafftools large_files page, using your signed-in session.</p>
+    <p class="muted">Searches, deletes and restores Git LFS objects one at a time on the stafftools large_files page, using your signed-in session.</p>
   </header>
 
   <p id="error" class="banner error" role="alert" hidden></p>
@@ -36,6 +36,7 @@
       <legend>Mode</legend>
       <label class="choice"><input type="radio" name="mode" value="dry" checked> <span><b>Dry run</b> — search only, delete nothing</span></label>
       <label class="choice"><input type="radio" name="mode" value="delete"> <span><b>Delete</b> — delete every Available object in the list</span></label>
+      <label class="choice"><input type="radio" name="mode" value="restore"> <span><b>Restore</b> — restore every Archived object in the list</span></label>
     </fieldset>
     <button id="start" type="submit" class="primary" disabled>Start dry run</button>
   </form>
@@ -61,6 +62,7 @@
       <button id="resume" class="primary">Resume</button>
       <button id="stop" class="danger">Stop</button>
       <button id="download">Download results (CSV)</button>
+      <button id="restore" class="primary"></button>
       <button id="clear">New run</button>
     </div>
     <h3>Recent results</h3>
@@ -74,7 +76,7 @@
 
   <details class="card" id="settings">
     <summary>Advanced settings (selectors, text, timing)</summary>
-    <p class="muted">Edit as JSON. Changes apply to the next run or when a paused run resumes. The Delete label, the Available and Archived states, and the blocked actions are fixed.</p>
+    <p class="muted">Edit as JSON. Changes apply to the next run or when a paused run resumes. The Delete and Restore labels, the Available and Archived states, and the blocked actions are fixed.</p>
     <textarea id="config" rows="16" spellcheck="false"></textarea>
     <div class="row">
       <button id="save-config">Save settings</button>
@@ -85,8 +87,9 @@
 
   <dialog id="confirm">
     <form method="dialog">
-      <h2>Confirm deletion</h2>
-      <p>This will delete up to <strong id="c-count"></strong> from <strong id="c-repo"></strong> on stafftools.</p>
+      <h2 id="c-title">Confirm deletion</h2>
+      <p>This will <span id="c-verb">delete</span> up to <strong id="c-count"></strong> <span id="c-prep">from</span> <strong id="c-repo"></strong> on stafftools.</p>
+      <p id="c-note" class="muted" hidden>The results of the current run will be replaced. Cancel and download them first if you need them.</p>
       <label class="choice"><input type="checkbox" id="c-check"> <span>I checked the repository and the number of objects.</span></label>
       <div class="row end">
         <button value="cancel" id="c-cancel" autofocus>Cancel</button>

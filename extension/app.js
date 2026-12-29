@@ -36,9 +36,9 @@ function validate() {
   const repoBad = !repo.ok && !!$('org').value.trim() && !!$('repo').value.trim();
   $('repoinfo').hidden = !repoBad;
   $('repoinfo').textContent = repoBad ? repo.error : '';
-  const del = mode() === 'delete';
-  $('start').textContent = del ? 'Review and delete…' : 'Start dry run';
-  $('start').className = del ? 'danger solid' : 'primary';
+  const action = C.actionFor(mode());
+  $('start').textContent = action ? `Review and ${action.verb}…` : 'Start dry run';
+  $('start').className = mode() === 'delete' ? 'danger solid' : 'primary';
   $('start').disabled = busy || !parsed.ok || !repo.ok;
   return { parsed, repo, text };
 }
@@ -63,11 +63,18 @@ $('file').addEventListener('change', async (e) => {
   validate();
 });
 
-function askConfirm(repo, count) {
+function askConfirm(repo, count, m, replacing) {
   const d = $('confirm');
+  const action = C.actionFor(m);
+  const restore = m === 'restore';
+  $('c-title').textContent = `Confirm ${action.noun.toLowerCase()}`;
+  $('c-verb').textContent = action.verb;
+  $('c-prep').textContent = restore ? 'in' : 'from';
+  $('c-note').hidden = !replacing;
   $('c-count').textContent = plural(count, 'LFS object');
   $('c-repo').textContent = repo;
-  $('c-ok').textContent = `Delete ${plural(count, 'object')}`;
+  $('c-ok').textContent = `${action.label} ${plural(count, 'object')}`;
+  $('c-ok').className = restore ? 'primary' : 'danger solid';
   $('c-check').checked = false;
   $('c-ok').disabled = true;
   d.returnValue = '';
@@ -81,10 +88,10 @@ $('setup').addEventListener('submit', async (e) => {
   const { parsed, repo, text } = validate();
   if (!parsed.ok || !repo.ok || busy) return;
   const msg = { type: 'start', org: repo.org, repo: repo.repo, text, mode: mode() };
-  if (msg.mode === 'delete') {
+  if (C.actionFor(msg.mode)) {
     const name = `${repo.org}/${repo.repo}`;
-    if (!(await askConfirm(name, parsed.ids.length))) return;
-    msg.confirm = { repo: name, count: parsed.ids.length };
+    if (!(await askConfirm(name, parsed.ids.length, msg.mode))) return;
+    msg.confirm = { repo: name, count: parsed.ids.length, mode: msg.mode };
   }
   busy = true;
   $('handoff').hidden = true;
@@ -92,6 +99,17 @@ $('setup').addEventListener('submit', async (e) => {
   await act(msg);
   busy = false;
   validate();
+});
+
+$('restore').addEventListener('click', async () => {
+  if (!current || busy) return;
+  const { org, repo, startedAt } = current;
+  const count = C.restorableIds(current).length;
+  const name = `${org}/${repo}`;
+  if (!count || !(await askConfirm(name, count, 'restore', true))) return;
+  busy = true;
+  await act({ type: 'restoreRun', startedAt, confirm: { repo: name, count, mode: 'restore' } });
+  busy = false;
 });
 
 for (const [id, type] of [['pause', 'pause'], ['resume', 'resume'], ['stop', 'stop'], ['clear', 'clear']]) {
@@ -131,7 +149,7 @@ function applyPrefill() {
   const n = plural(prefill.count, 'object ID');
   $('handoff').hidden = false;
   if (current) {
-    $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. Download these results if you need them, then click New run.`;
+    $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. ${['completed', 'stopped'].includes(current.status) ? 'Download these results if you need them, then click New run.' : 'They will be filled in when you start a new run.'}`;
     return;
   }
   if ($('confirm').open) $('confirm').close('cancel');
@@ -163,7 +181,8 @@ function render(run) {
   const st = run.status;
   document.title = `${s.done}/${s.total} · LFS Object Deleter`;
   $('run-title').textContent = `${run.org}/${run.repo}`;
-  $('run-meta').textContent = `${run.mode === 'delete' ? 'Delete mode' : 'Dry run'} · started ${new Date(run.startedAt).toLocaleString()}`;
+  const action = C.actionFor(run.mode);
+  $('run-meta').textContent = `${action ? `${action.label} mode` : 'Dry run'} · started ${new Date(run.startedAt).toLocaleString()}`;
   $('run-status').textContent = st === 'halted' ? 'Stopped on a problem' : st;
   $('run-status').className = `pill ${st}`;
   $('bar').max = s.total;
@@ -176,12 +195,12 @@ function render(run) {
   let msg = run.message || '';
   if (st === 'completed') msg = `Run complete. All ${plural(s.total, 'object')} were processed.`;
   if (st === 'halted') msg = `Run stopped: ${msg}`;
-  if ((st === 'halted' || st === 'paused') && run.inflight) msg += ' Resuming searches this object again and deletes it if it is still Available.';
+  if ((st === 'halted' || st === 'paused') && run.inflight) msg += ` Resuming searches this object again and ${action.verb}s it if it is still ${action.fromState}.`;
   $('message').textContent = msg;
   $('message').hidden = !msg;
   $('message').className = `banner ${st === 'completed' ? 'ok' : st === 'halted' ? 'error' : 'warn'}`;
 
-  const keys = [run.mode === 'delete' ? 'deleted' : 'found', 'already_deleted', 'not_found', 'pending'];
+  const keys = [action ? action.done : 'found', action ? action.skipped : 'already_deleted', 'not_found', 'pending'];
   for (const k of ['error', 'unverified']) if (s.counts[k]) keys.push(k);
   $('stats').replaceChildren(...keys.map((k) => {
     const d = el('div');
@@ -194,6 +213,9 @@ function render(run) {
   $('resume').hidden = !(st === 'paused' || st === 'halted');
   $('stop').hidden = !['running', 'paused', 'halted'].includes(st);
   $('clear').hidden = !['completed', 'stopped'].includes(st);
+  const undo = C.restorableIds(run).length;
+  $('restore').hidden = !undo;
+  $('restore').textContent = `Restore ${plural(undo, 'deleted object')}…`;
 
   const rows = run.results.map((r, i) => [i + 1, r]);
   if (run.issue) rows.push([run.index + 1, run.issue]);

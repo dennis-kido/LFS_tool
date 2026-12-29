@@ -16,6 +16,7 @@ class Interrupted extends Error {}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
+const act = () => C.actionFor(run.mode) || C.actionFor('delete');
 
 async function save() {
   run.updatedAt = now();
@@ -31,7 +32,7 @@ const ready = (async () => {
     run.status = 'paused';
     run.message = 'The run was interrupted (browser or extension restarted). Resume to continue.';
     run.step = '';
-    if (run.inflight) run.issue = { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: 'Interrupted after Delete was submitted.', at: now() };
+    if (run.inflight) run.issue = { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: `Interrupted after ${act().label} was submitted.`, at: now() };
     await save();
   }
 })();
@@ -81,6 +82,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 async function command(msg) {
   switch (msg.type) {
     case 'start': return start(msg);
+    case 'restoreRun': {
+      // Undo a finished delete run, using only what that run recorded.
+      const ids = C.restorableIds(run);
+      if (!ids.length || msg.startedAt !== run.startedAt) return { ok: false, error: 'There are no deleted objects from this run to restore.' };
+      return start({ org: run.org, repo: run.repo, text: ids.join('\n'), mode: 'restore', confirm: msg.confirm });
+    }
     case 'pause':
       if (!loopActive) return { ok: false, error: 'No run is active.' };
       if (!request) request = 'pause';
@@ -137,13 +144,14 @@ async function start(msg) {
   if (!repo.ok) return repo;
   const parsed = C.parseIds(msg.text);
   if (!parsed.ok) return parsed;
-  if (msg.mode !== 'dry' && msg.mode !== 'delete') return { ok: false, error: 'Unknown mode.' };
-  if (msg.mode === 'delete') {
+  const action = C.actionFor(msg.mode);
+  if (msg.mode !== 'dry' && !action) return { ok: false, error: 'Unknown mode.' };
+  if (action) {
     const c = msg.confirm || {};
-    if (c.repo !== `${repo.org}/${repo.repo}` || c.count !== parsed.ids.length) return { ok: false, error: 'Deletion was not confirmed for this repository and count.' };
+    if (c.repo !== `${repo.org}/${repo.repo}` || c.count !== parsed.ids.length || c.mode !== msg.mode) return { ok: false, error: `${action.noun} was not confirmed for this repository and count.` };
   }
   run = {
-    org: repo.org, repo: repo.repo, mode: msg.mode, confirmed: msg.mode === 'delete',
+    org: repo.org, repo: repo.repo, mode: msg.mode, confirmed: !!action,
     ids: parsed.ids, index: 0, results: [], issue: null, inflight: null,
     status: 'running', step: 'Opening repository page', message: '', errors: 0,
     tabId: null, config: await loadConfig(), startedAt: now(), finishedAt: null,
@@ -184,7 +192,7 @@ function launch() {
 
 async function finishStopped() {
   if (run.inflight || run.issue) {
-    const issue = run.issue || { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: 'Stopped after Delete was submitted, before verification.', at: now() };
+    const issue = run.issue || { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: `Stopped after ${act().label} was submitted, before verification.`, at: now() };
     run.results.push(issue);
   }
   run.inflight = null;
@@ -344,20 +352,21 @@ async function drive() {
     await step('Searching');
     const obs = await lookup(id, false);
 
+    const A = act();
     if (run.inflight && run.inflight.id === id) {
-      if (obs.kind === 'archived') {
-        await record(id, 'deleted', { before: run.inflight.before, after: obs.state, detail: 'Verified Archived after resuming.' });
+      if (obs.kind === A.to) {
+        await record(id, A.done, { before: run.inflight.before, after: obs.state, detail: `Verified ${A.toState} after resuming.` });
         await afterObject();
         continue;
       }
-      if (obs.kind !== 'available') throw haltFrom(obs, 'Could not verify the earlier Delete attempt');
+      if (obs.kind !== A.from) throw haltFrom(obs, `Could not verify the earlier ${A.label} attempt`);
       run.inflight = null;
     }
 
     if (obs.kind === 'not_found') await record(id, 'not_found', { detail: obs.reason });
-    else if (obs.kind === 'archived') await record(id, 'already_deleted', { before: obs.state, after: obs.state, detail: 'Already Archived; skipped.' });
-    else if (obs.kind === 'available') {
-      if (run.mode === 'delete' && run.confirmed === true) await deleteOne(id, obs);
+    else if (obs.kind === A.to) await record(id, A.skipped, { before: obs.state, after: obs.state, detail: `Already ${A.toState}; skipped.` });
+    else if (obs.kind === A.from) {
+      if (C.actionFor(run.mode) && run.confirmed === true) await applyOne(id, obs);
       else await record(id, 'found', { before: obs.state, detail: 'Dry run: would be deleted.' });
     } else throw haltFrom(obs);
     await afterObject();
@@ -382,38 +391,39 @@ function haltFrom(obs, prefix) {
   return e;
 }
 
-async function deleteOne(id, obs) {
+async function applyOne(id, obs) {
   const t = run.config.timing;
+  const A = act();
   await wait(t.delayBetweenActionsMs);
   assertUrl(await requireTab());
 
-  // Persist intent before submitting so a crash can never hide an issued Delete.
+  // Persist intent before submitting so a crash can never hide an issued request.
   run.inflight = { id, before: obs.state };
-  await step('Deleting');
+  await step(A.doing);
   if (request) { run.inflight = null; checkpoint(); }
 
-  const res = await call('delete', { id, doc: obs.doc });
+  const res = await call('submit', { id, doc: obs.doc });
   if (res.kind === 'fatal') {
     if (res.sent === false) run.inflight = null;
     throw new Halt(res.reason);
   }
   const success = C.lower(run.config.text.successFlash);
-  const flash = (res.flashes || []).find((f) => C.lower(f).includes(success));
+  const flash = run.mode === 'delete' ? (res.flashes || []).find((f) => C.lower(f).includes(success)) : '';
   const problem = res.reason || (res.errors && res.errors.length ? `Page error: ${res.errors[0]}` : '');
-  const note = `${flash || 'Verified Archived.'}${res.confirmed ? ' Confirmed the page prompt.' : ''}`;
+  const note = `${flash || `Verified ${A.toState}.`}${res.confirmed ? ' Confirmed the page prompt.' : ''}`;
 
   await step('Verifying');
   let last;
   for (let i = 0; i < run.config.limits.verifyAttempts; i++) {
     await wait(i === 0 ? t.delayBetweenActionsMs : t.retryDelayMs, true);
     last = await lookup(id, true);
-    if (last.kind === 'archived') {
-      await record(id, 'deleted', { before: obs.state, after: last.state, detail: note });
+    if (last.kind === A.to) {
+      await record(id, A.done, { before: obs.state, after: last.state, detail: note });
       return;
     }
-    if (last.kind !== 'available') break;
+    if (last.kind !== A.from) break;
   }
-  const e = new Halt(`Deletion could not be verified: ${last.kind === 'available' ? 'the object is still Available' : last.reason}${problem ? ` (${problem})` : ''}`);
+  const e = new Halt(`${A.noun} could not be verified: ${last.kind === A.from ? `the object is still ${A.fromState}` : last.reason}${problem ? ` (${problem})` : ''}`);
   e.after = last.state || '';
   throw e;
 }
