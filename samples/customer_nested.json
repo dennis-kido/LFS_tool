@@ -1,0 +1,24 @@
+{
+  "customer": "northwind",
+  "request": "delete-lfs-objects",
+  "files": [
+    {
+      "path": "assets/hero.png",
+      "pointer": {
+        "version": "https://git-lfs.github.com/spec/v1",
+        "oid": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 12044
+      }
+    },
+    {
+      "path": "dist/app.tar",
+      "oid": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 998812
+    },
+    {
+      "path": "media/intro.mp4",
+      "oid": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "size": 4400123
+    }
+  ]
+}
