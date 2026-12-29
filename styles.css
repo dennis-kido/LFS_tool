@@ -211,6 +211,11 @@ button.secondary {
   color: var(--accent-ink);
 }
 
+.guide .panel a.nav-button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .nav-button:focus-visible,
 .guide a:focus-visible {
   outline: 2px solid var(--accent);
@@ -253,20 +258,6 @@ button.secondary {
   border-radius: 0.3rem;
   padding: 0.1rem 0.3rem;
   overflow-wrap: anywhere;
-}
-
-.guide pre {
-  margin: 0 0 1rem;
-  padding: 0.75rem 0.9rem;
-  background: #f7f2e8;
-  border-radius: 0.7rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.guide pre code {
-  padding: 0;
-  background: none;
 }
 
 .toc {

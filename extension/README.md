@@ -6,9 +6,9 @@ using the session you are already signed in with.
 
 ## Install
 
-1. Download or clone this repository.
+1. Download the ZIP from the Docs guide on the website and unzip it, or clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the `extension` folder.
+3. Click **Load unpacked** and choose the folder that contains `manifest.json`.
 4. Sign in to stafftools in the same Chrome profile, then click the extension's toolbar icon.
 
 ## Use
@@ -43,6 +43,9 @@ The extension never clicks Purge, Restore, Disable, Rebuild or Default. It accep
 `storage` (run progress and settings, kept locally), `scripting`, and access to `https://admin.github.com` only. The extension makes no network requests of its own, handles no credentials, and cannot be controlled by websites.
 
 ## Tests
+
+After changing the extension, rebuild the downloadable ZIP from the repository root with `python3 build_extension_zip.py`. CI fails if the ZIP is out of date.
+
 
 ```bash
 cd extension/tests
