@@ -3,6 +3,7 @@
 'use strict';
 const assert = require('assert/strict');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -13,7 +14,7 @@ const SHOT = (process.argv.find((a) => a.startsWith('--screenshot=')) || '').spl
 
 // The shipped extension only talks to admin.github.com. Tests load a temporary
 // copy pointed at the mock, with lower pacing floors so long runs finish quickly.
-function testCopy(dir, origin) {
+function testCopy(dir, origin, site) {
   const src = path.join(__dirname, '..');
   for (const f of fs.readdirSync(src)) if (fs.statSync(path.join(src, f)).isFile()) fs.copyFileSync(path.join(src, f), path.join(dir, f));
   const patch = (f, a, b) => {
@@ -24,6 +25,8 @@ function testCopy(dir, origin) {
   };
   patch('manifest.json', 'https://admin.github.com/*', 'http://127.0.0.1/*');
   patch('core.js', "const ORIGIN = 'https://admin.github.com';", `const ORIGIN = '${origin}';`);
+  patch('manifest.json', 'https://lfs-tool.denniskariuki.com/*', 'http://localhost/*');
+  patch('core.js', "SITE_ORIGIN = 'https://lfs-tool.denniskariuki.com'", `SITE_ORIGIN = '${site}'`);
   patch('core.js', 'delayBetweenObjectsMs: [500,', 'delayBetweenObjectsMs: [0,');
   patch('core.js', 'delayBetweenActionsMs: [200,', 'delayBetweenActionsMs: [0,');
   patch('core.js', 'retryDelayMs: [1000,', 'retryDelayMs: [0,');
@@ -35,10 +38,20 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
   const mock = createMock();
   await new Promise((r) => mock.server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${mock.server.address().port}`;
+  const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+  const siteServer = http.createServer((req, res) => {
+    const f = path.basename(new URL(req.url, 'http://x').pathname) || 'index.html';
+    const file = path.join(__dirname, '..', '..', f);
+    if (!TYPES[path.extname(f)] || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)] });
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise((r) => siteServer.listen(0, r));
+  const site = `http://localhost:${siteServer.address().port}`;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lfsx-'));
   const ext = path.join(tmp, 'ext');
   fs.mkdirSync(ext);
-  testCopy(ext, origin);
+  testCopy(ext, origin, site);
 
   const context = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
     channel: 'chromium', headless: true, viewport: { width: 1100, height: 900 }, acceptDownloads: true,
@@ -280,6 +293,91 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       assert.deepEqual(statuses(r), ['deleted', 'already_deleted'], r.message);
     });
 
+    await test('website handoff only prefills', async () => {
+      await fresh();
+      const ids = [mock.add(1), mock.add(2)];
+      const upload = async (p, list = ids) => {
+        await p.setInputFiles('#file-input', { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from(list.join('\n')) });
+        await p.waitForSelector('#results');
+      };
+      const status = (p, re) => p.waitForFunction((s) => new RegExp(s).test(document.getElementById('handoff-status').textContent), re.source);
+      const stored = () => app.evaluate(async () => (await chrome.storage.session.get('prefill')).prefill);
+
+      // Another origin gets no bridge and is pointed to the install docs.
+      const other = await context.newPage();
+      await other.goto(site.replace('localhost', '127.0.0.1'));
+      await upload(other);
+      await other.click('#use-deleter');
+      await status(other, /not found/);
+      assert.equal(await other.getAttribute('#handoff-status a', 'href'), 'guide.html#install');
+      await other.close();
+
+      const home = await context.newPage();
+      await home.goto(site);
+      await upload(home);
+      const [dl] = await Promise.all([home.waitForEvent('download'), home.click('#download-objects')]);
+      assert.equal(fs.readFileSync(await dl.path(), 'utf8').trim(), ids.join('\n'));
+
+      // Scripted clicks and stray events are ignored.
+      await home.evaluate((t) => {
+        document.getElementById('use-deleter').click();
+        document.dispatchEvent(new CustomEvent('lfs-deleter:handoff', { detail: t }));
+      }, ids[0]);
+      await new Promise((res) => setTimeout(res, 300));
+      assert.equal(await app.inputValue('#ids'), '');
+
+      await app.check('input[value="delete"]');
+      await home.bringToFront();
+      await home.click('#use-deleter');
+      await status(home, /filled in/);
+      await app.waitForFunction(() => document.getElementById('ids').value);
+      assert.equal(await app.inputValue('#ids'), ids.join('\n'));
+      assert.equal(await app.inputValue('#org'), '');
+      assert.equal(await app.inputValue('#repo'), '');
+      assert.ok(await app.isChecked('input[value="dry"]'));
+      assert.equal(app.url(), `chrome-extension://${extId}/app.html`);
+      assert.equal(await getRun(), undefined);
+      assert.equal(await stored(), undefined);
+      assert.equal(mock.log.length, 0);
+
+      // Invalid IDs are rejected even on a real click.
+      await home.evaluate(() => document.getElementById('use-deleter').addEventListener('click', (e) => {
+        e.stopImmediatePropagation();
+        document.dispatchEvent(new CustomEvent('lfs-deleter:handoff', { detail: 'nope' }));
+      }, { capture: true, once: true }));
+      await home.click('#use-deleter');
+      await status(home, /not a bare/);
+
+      // An active run is left alone.
+      await app.fill('#org', 'example-org');
+      await app.fill('#repo', 'example-repo');
+      mock.objects.get(ids[0]).state = 'Pending';
+      await begin(ids, 'dry');
+      const halted = await settled();
+      await home.click('#use-deleter');
+      await status(home, /already in progress/);
+      assert.deepEqual(await getRun(), halted);
+
+      // After a finished run the IDs wait until the user starts a new one.
+      await app.click('#stop');
+      await upload(home, [ids[1]]);
+      await home.click('#use-deleter');
+      await status(home, /filled in/);
+      await app.waitForFunction(() => /New run/.test(document.getElementById('handoff').textContent));
+      await app.click('#clear');
+      await app.waitForFunction((v) => document.getElementById('ids').value === v, ids[1]);
+
+      // With the control page closed, a new one opens prefilled.
+      await app.goto('about:blank');
+      const [reopened] = await Promise.all([context.waitForEvent('page'), home.click('#use-deleter')]);
+      await reopened.waitForFunction((v) => document.getElementById('ids') && document.getElementById('ids').value === v, ids[1]);
+      await reopened.close();
+      await home.close();
+      await app.goto(`chrome-extension://${extId}/app.html`);
+      await app.bringToFront();
+      opened = 0;
+    });
+
     if (FULL || SHOT) {
       await test('400-object run', async () => {
         await fresh({ confirm: 'native' });
@@ -312,6 +410,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
   } finally {
     await context.close();
     mock.server.close();
+    siteServer.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   process.exit(failures ? 1 : 0);

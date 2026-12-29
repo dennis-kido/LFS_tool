@@ -16,7 +16,8 @@
         <h1>Extract LFS object IDs</h1>
         <p class="lede">
           Upload a customer CSV, JSON, or TXT file. The page detects the format,
-          extracts unique SHA-256 object IDs, and can download those IDs as TXT.
+          extracts unique SHA-256 object IDs, and lets you send them to the LFS
+          Object Deleter or download them as TXT.
         </p>
       </header>
 
@@ -58,11 +59,15 @@
           </div>
         </dl>
 
-        <div class="actions">
-          <button id="download-objects" type="button">Download object IDs</button>
-          <button id="download-converted" type="button" class="secondary">
-            Download converted TXT
-          </button>
+        <div id="next-step" class="next-step" role="group" aria-labelledby="next-step-heading">
+          <h3 id="next-step-heading">What would you like to do with these IDs?</h3>
+          <div class="actions">
+            <button id="use-deleter" type="button">Use with LFS Object Deleter</button>
+            <button id="download-objects" type="button" class="secondary">
+              Download for escalation
+            </button>
+          </div>
+          <p id="handoff-status" class="handoff-status" role="status" hidden></p>
         </div>
 
         <h3>Object IDs</h3>

@@ -5,6 +5,8 @@
 
   // Fixed safety rules. These cannot be changed from settings.
   const ORIGIN = 'https://admin.github.com';
+  // The only website allowed to hand over IDs for prefilling.
+  const SITE_ORIGIN = 'https://lfs-tool.denniskariuki.com';
   const STATE_AVAILABLE = 'Available';
   const STATE_ARCHIVED = 'Archived';
   const DELETE_LABEL = 'Delete';
@@ -262,7 +264,7 @@
   }
 
   const api = {
-    ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, ID_RE, MAX_IDS, MAX_INPUT_BYTES,
+    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, ID_RE, MAX_IDS, MAX_INPUT_BYTES,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,

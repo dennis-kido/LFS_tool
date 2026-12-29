@@ -91,7 +91,9 @@ test('manifest is minimal and closed to websites', () => {
   assert.equal(m.manifest_version, 3);
   assert.deepEqual(m.permissions, ['storage', 'scripting']);
   assert.deepEqual(m.host_permissions, ['https://admin.github.com/*']);
-  for (const k of ['externally_connectable', 'web_accessible_resources', 'content_scripts', 'optional_permissions']) assert.equal(m[k], undefined);
+  for (const k of ['externally_connectable', 'web_accessible_resources', 'optional_permissions']) assert.equal(m[k], undefined);
+  assert.deepEqual(m.content_scripts, [{ matches: [`${C.SITE_ORIGIN}/*`], js: ['bridge.js'], run_at: 'document_start' }]);
+  assert.equal(C.SITE_ORIGIN, `https://${fs.readFileSync(path.join(dir, '..', 'CNAME'), 'utf8').trim()}`);
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     assert.doesNotMatch(src, /XMLHttpRequest|WebSocket|document\.cookie|innerHTML|window\.open/, f);
