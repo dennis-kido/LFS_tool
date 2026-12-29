@@ -17,7 +17,7 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
 
 
 1. Enter the organisation and repository.
-2. Paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line (up to 5,000).
+2. Click **Use with LFS Object Deleter** on the website to prefill the IDs, or paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line (up to 5,000).
 3. Start with **Dry run**, which only searches. Then try **Delete** on one or two objects before a large batch.
 4. Delete mode asks you to confirm the repository and the object count.
 5. Use **Pause**, **Resume** and **Stop** at any time, and **Download results (CSV)** for the per-object log.
@@ -42,7 +42,9 @@ The extension never uses Purge, Restore, Disable, Rebuild or Default. It accepts
 
 ## Permissions
 
-`storage` (run progress and settings, kept locally), `scripting`, and access to `https://admin.github.com` only. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials and cannot be controlled by websites.
+A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**. It can only prefill the form.
+
+`storage` (run progress and settings, kept locally), `scripting`, and access to `https://admin.github.com` only. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials, and websites cannot start or control a run.
 
 ## Tests
 

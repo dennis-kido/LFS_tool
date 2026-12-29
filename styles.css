@@ -171,6 +171,42 @@ button.secondary {
   margin-bottom: 1.2rem;
 }
 
+.next-step {
+  background: #fbf7ef;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 1rem 1.1rem;
+  margin-bottom: 1.4rem;
+}
+
+.next-step .actions {
+  margin-bottom: 0;
+}
+
+.handoff-status {
+  margin: 0.9rem 0 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.6rem;
+  line-height: 1.5;
+  color: var(--muted);
+  background: #f7f2e8;
+}
+
+.handoff-status.ok {
+  background: var(--ok-bg);
+  color: #18493d;
+}
+
+.handoff-status.error {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.handoff-status a {
+  color: inherit;
+  font-weight: bold;
+}
+
 .object-list {
   margin: 0;
   padding-left: 1.4rem;

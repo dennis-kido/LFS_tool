@@ -35,8 +35,18 @@
           </li>
           <li>Check the detected format, the object count and the list of IDs.</li>
           <li>
-            Click <strong>Download object IDs</strong>. You get a
-            <code>.lfs-objects.txt</code> file with one ID per line.
+            Choose what to do next:
+            <ul>
+              <li>
+                <strong>Use with LFS Object Deleter</strong> opens the extension
+                with the IDs filled in. Nothing runs until you enter the
+                repository and start it yourself.
+              </li>
+              <li>
+                <strong>Download for escalation</strong> saves a
+                <code>.lfs-objects.txt</code> file with one ID per line.
+              </li>
+            </ul>
           </li>
         </ol>
         <ul>
@@ -49,11 +59,7 @@
             The page finds Git LFS pointers, <code>sha256:</code> values and
             bare 64-character IDs. Duplicates are removed.
           </li>
-          <li>
-            <strong>Download converted TXT</strong> saves the same list of IDs
-            under a different file name.
-          </li>
-          <li>Your file is read in your browser and is not uploaded anywhere.</li>
+          <li>Your file is read in your browser and is not uploaded anywhere. IDs go to the extension only when you click that button.</li>
         </ul>
       </section>
 
@@ -100,8 +106,9 @@
           <li>Click the <strong>LFS Object Deleter</strong> icon in the toolbar.</li>
           <li>Enter the <strong>Organisation</strong> and <strong>Repository</strong>.</li>
           <li>
-            Paste the IDs, or click <strong>Upload .txt file</strong> and pick
-            the file from step 1. Each line must be one 64-character lowercase
+            If you came from the extraction page, the IDs are already filled
+            in. Otherwise paste them, or click <strong>Upload .txt file</strong>
+            and pick the downloaded file. Each line must be one 64-character lowercase
             ID. A run takes up to 5,000 IDs.
           </li>
           <li>
@@ -115,6 +122,11 @@
             the count, tick the box and confirm.
           </li>
         </ol>
+        <p class="muted">
+          The extraction page won't replace a run that is in progress. If it
+          says the extension was not found after you installed or updated it,
+          reload the extraction page.
+        </p>
         <p class="note">
           The first time you use it, delete one or two objects and check the
           result in stafftools before running a large batch.

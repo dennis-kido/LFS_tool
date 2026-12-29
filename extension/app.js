@@ -4,6 +4,8 @@ const $ = (id) => document.getElementById(id);
 let current = null;
 let busy = false;
 let pace = null;
+let loaded = false;
+let prefill = null; // IDs handed over by the website, waiting to fill the form
 
 const send = async (msg) => {
   try { return (await chrome.runtime.sendMessage(msg)) || { ok: false, error: 'No response from the extension.' }; }
@@ -85,6 +87,7 @@ $('setup').addEventListener('submit', async (e) => {
     msg.confirm = { repo: name, count: parsed.ids.length };
   }
   busy = true;
+  $('handoff').hidden = true;
   validate();
   await act(msg);
   busy = false;
@@ -123,14 +126,37 @@ function eta(run, s) {
   return secs < 60 ? `about ${secs}s left` : `about ${Math.ceil(secs / 60)} min left`;
 }
 
+function applyPrefill() {
+  if (!loaded || !prefill) return;
+  const n = plural(prefill.count, 'object ID');
+  $('handoff').hidden = false;
+  if (current) {
+    $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. Download these results if you need them, then click New run.`;
+    return;
+  }
+  if ($('confirm').open) $('confirm').close('cancel');
+  showError('');
+  $('org').value = '';
+  $('repo').value = '';
+  $('ids').value = prefill.text;
+  document.querySelector('input[name="mode"][value="dry"]').checked = true;
+  $('handoff').textContent = `Filled in ${n} from the website. Enter the organisation and repository to continue.`;
+  prefill = null;
+  chrome.storage.session.remove('prefill');
+  validate();
+  $('org').focus();
+}
+
 function render(run) {
   current = run || null;
+  loaded = true;
   $('setup').hidden = !!run;
   $('progress').hidden = !run;
   if (!run) {
     document.title = 'LFS Object Deleter';
     document.querySelector('input[name="mode"][value="dry"]').checked = true;
     validate();
+    applyPrefill();
     return;
   }
   const s = C.summarize(run);
@@ -176,6 +202,7 @@ function render(run) {
     tr.append(el('td', String(n)), el('td', r.id, 'id'), el('td', C.RESULT_LABELS[r.status], `res r-${r.status}`), el('td', r.detail));
     return tr;
   }));
+  applyPrefill();
 }
 
 async function loadSettings() {
@@ -201,6 +228,8 @@ $('reset-config').addEventListener('click', async () => {
 
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area === 'local' && ch.run) render(ch.run.newValue);
+  if (area === 'session' && ch.prefill && ch.prefill.newValue) { prefill = ch.prefill.newValue; applyPrefill(); }
 });
+chrome.storage.session.get('prefill').then((d) => { if (d.prefill) { prefill = d.prefill; applyPrefill(); } });
 chrome.storage.local.get('run').then((d) => render(d.run));
 loadSettings();

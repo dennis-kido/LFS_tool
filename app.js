@@ -11,7 +11,9 @@
   var objectList = document.getElementById("object-list");
   var objectEmpty = document.getElementById("object-empty");
   var downloadObjects = document.getElementById("download-objects");
-  var downloadConverted = document.getElementById("download-converted");
+  var nextStep = document.getElementById("next-step");
+  var useDeleter = document.getElementById("use-deleter");
+  var handoffStatus = document.getElementById("handoff-status");
 
   var current = null;
   var latestRead = 0;
@@ -25,6 +27,7 @@
   function hideResults() {
     results.hidden = true;
     current = null;
+    handoffStatus.hidden = true;
     detectedFormat.textContent = "";
     objectCount.textContent = "";
     objectList.textContent = "";
@@ -55,6 +58,7 @@
     });
     objectEmpty.hidden = result.objectCount !== 0;
     objectList.hidden = result.objectCount === 0;
+    nextStep.hidden = result.objectCount === 0;
     results.hidden = false;
 
     if (result.empty) {
@@ -161,8 +165,37 @@
     downloadText(current.stem + ".lfs-objects.txt", current.objectsText);
   });
 
-  downloadConverted.addEventListener("click", function () {
-    if (!current) return;
-    downloadText(current.stem + ".converted.txt", current.convertedDownloadText);
+  function showHandoff(message, kind) {
+    handoffStatus.hidden = false;
+    handoffStatus.className = "handoff-status " + kind;
+    handoffStatus.textContent = message;
+  }
+
+  // The extension only accepts this while handling the user's click, so it is sent synchronously.
+  useDeleter.addEventListener("click", function () {
+    if (!current || !current.objectCount) return;
+    if (!document.documentElement.hasAttribute("data-lfs-deleter")) {
+      showHandoff("The LFS Object Deleter extension was not found in this browser. ", "error");
+      var link = document.createElement("a");
+      link.href = "guide.html#install";
+      link.textContent = "See how to install it";
+      handoffStatus.appendChild(link);
+      handoffStatus.appendChild(document.createTextNode(", then reload this page."));
+      return;
+    }
+    showHandoff("Opening the LFS Object Deleter…", "");
+    document.dispatchEvent(new CustomEvent("lfs-deleter:handoff", { detail: current.objectsText }));
+  });
+
+  document.addEventListener("lfs-deleter:result", function (event) {
+    var result;
+    try {
+      result = JSON.parse(event.detail);
+    } catch (err) {
+      return;
+    }
+    if (!result) return;
+    if (result.ok) showHandoff("The IDs are filled in on the LFS Object Deleter tab.", "ok");
+    else showHandoff(String(result.error || "The IDs could not be sent."), "error");
   });
 })();

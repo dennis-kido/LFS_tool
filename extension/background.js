@@ -36,7 +36,7 @@ const ready = (async () => {
   }
 })();
 
-chrome.action.onClicked.addListener(async () => {
+async function showApp() {
   const url = chrome.runtime.getURL('app.html');
   const contexts = chrome.runtime.getContexts ? await chrome.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [url] }) : [];
   if (contexts.length && contexts[0].tabId >= 0) {
@@ -45,15 +45,37 @@ chrome.action.onClicked.addListener(async () => {
   } else {
     await chrome.tabs.create({ url });
   }
-});
+}
+chrome.action.onClicked.addListener(showApp);
 
-chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  // Only this extension's own control page may command the worker.
-  if (sender.id !== chrome.runtime.id || !sender.url || sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL('app.html')) return false;
-  const job = lock.then(() => ready).then(() => command(msg || {}));
+const isActive = () => loopActive || !!(run && ['running', 'paused', 'halted'].includes(run.status));
+
+// Prefill only. A handoff never starts, resumes or changes a run.
+async function handoff(text) {
+  if (isActive()) return { ok: false, error: 'A run is already in progress in the LFS Object Deleter. Finish or stop it first.' };
+  if (typeof text !== 'string') return { ok: false, error: 'No object IDs provided.' };
+  const parsed = C.parseIds(text);
+  if (!parsed.ok) return parsed;
+  await chrome.storage.session.set({ prefill: { text: parsed.ids.join('\n'), count: parsed.ids.length } });
+  await showApp();
+  return { ok: true };
+}
+
+function enqueue(fn, reply) {
+  const job = lock.then(() => ready).then(fn);
   lock = job.catch(() => {});
   job.then(reply, (e) => reply({ ok: false, error: e.message }));
   return true;
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === 'handoff') {
+    if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.origin !== C.SITE_ORIGIN) return false;
+    return enqueue(() => handoff(msg.text), reply);
+  }
+  // Only this extension's own control page may command the worker.
+  if (sender.id !== chrome.runtime.id || !sender.url || sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL('app.html')) return false;
+  return enqueue(() => command(msg || {}), reply);
 });
 
 async function command(msg) {
