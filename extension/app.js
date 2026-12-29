@@ -77,13 +77,19 @@ $('file').addEventListener('change', async (e) => {
   validate();
 });
 
-function openDialog() {
+const boxes = [...$('confirm').querySelectorAll('input[type="checkbox"]')];
+// The extra acknowledgements apply to delete confirmations only.
+const allChecked = () => boxes.every((b) => b.checked || ($('c-delete-checks').hidden && $('c-delete-checks').contains(b)));
+
+function openDialog(isDelete = false) {
   const d = $('confirm');
-  $('c-check').checked = false;
+  $('c-delete-checks').hidden = !isDelete;
+  d.classList.toggle('wide', isDelete);
+  boxes.forEach((b) => { b.checked = false; });
   $('c-ok').disabled = true;
   d.returnValue = '';
   d.showModal();
-  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok' && $('c-check').checked), { once: true }));
+  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok' && allChecked()), { once: true }));
 }
 
 function askConfirm(repo, total, m, replacing) {
@@ -101,9 +107,9 @@ function askConfirm(repo, total, m, replacing) {
   $('c-repo').textContent = repo;
   $('c-ok').textContent = `${label} ${plural(count, 'object')}`;
   $('c-ok').className = m === 'delete' ? 'danger solid' : 'primary';
-  return openDialog();
+  return openDialog(m === 'delete');
 }
-$('c-check').addEventListener('change', () => { $('c-ok').disabled = !$('c-check').checked; });
+boxes.forEach((b) => b.addEventListener('change', () => { $('c-ok').disabled = !allChecked(); }));
 
 $('setup').addEventListener('submit', async (e) => {
   e.preventDefault();

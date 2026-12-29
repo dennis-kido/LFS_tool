@@ -120,7 +120,7 @@
           <li>
             Click <strong>New run</strong>, choose <strong>Delete</strong> and
             click <strong>Review and delete…</strong>. Check the repository and
-            the count, tick the box and confirm.
+            the count, tick all four boxes and confirm.
           </li>
         </ol>
         <p class="muted">
@@ -132,6 +132,19 @@
           The first time you use it, delete one or two objects and check the
           result in stafftools before running a large batch.
         </p>
+
+        <h3>Before you delete</h3>
+        <p>
+          Every delete confirmation, including the one for each later batch,
+          asks you to tick all four of these boxes. The delete button stays
+          disabled until you do.
+        </p>
+        <ul>
+          <li>I checked the repository and the number of objects.</li>
+          <li>The requester is an admin or owner of the repository.</li>
+          <li>The customer understands deletion is permanent, and that any commits still referencing these objects will show missing LFS files.</li>
+          <li>The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.</li>
+        </ul>
 
         <h3>During a run</h3>
         <p>
@@ -153,7 +166,7 @@
         <p>
           You can enter up to 50,000 IDs at once. The extension tells you it
           will split them and processes the first 500. When that batch
-          finishes, click <strong>Start next batch</strong> and confirm to
+          finishes, click <strong>Start next batch</strong> and confirm again to
           continue on the same repository in the same mode. Download each
           batch's results before moving on if you need them.
         </p>

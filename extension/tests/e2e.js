@@ -102,6 +102,22 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await app.fill('#org', 'example-org');
       await app.fill('#repo', 'example-repo');
     }
+    // Every visible box starts clear, and each one is needed to enable the button.
+    async function accept(n) {
+      const boxes = await app.locator('#confirm input[type="checkbox"]:visible').all();
+      assert.equal(boxes.length, n);
+      for (const b of boxes) {
+        assert.equal(await b.isChecked(), false);
+        assert.ok(await app.isDisabled('#c-ok'));
+        await b.check();
+      }
+      for (const b of boxes) {
+        await b.uncheck();
+        assert.ok(await app.isDisabled('#c-ok'));
+        await b.check();
+      }
+      await app.click('#c-ok');
+    }
     async function begin(ids, mode = 'delete') {
       await app.fill('#ids', ids.join('\n'));
       await app.check(`input[value="${mode}"]`);
@@ -109,8 +125,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       if (mode !== 'dry') {
         assert.equal(await app.textContent('#c-repo'), 'example-org/example-repo');
         assert.match(await app.textContent('#c-count'), new RegExp(`^${ids.length} LFS object`));
-        await app.check('#c-check');
-        await app.click('#c-ok');
+        await accept(mode === 'delete' ? 4 : 1);
       }
       await until(() => true);
     }
@@ -145,6 +160,24 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await app.check('input[value="delete"]');
       await app.click('#start');
       assert.ok(await app.isDisabled('#c-ok'));
+      const labels = (await app.locator('#confirm label:visible').allTextContents()).map((t) => t.trim());
+      assert.deepEqual(labels, [
+        'I checked the repository and the number of objects.',
+        'The requester is an admin or owner of the repository.',
+        'The customer understands deletion is permanent, and that any commits still referencing these objects will show missing LFS files.',
+        'The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.',
+      ]);
+      for (const b of await app.locator('#confirm input').all()) await b.check();
+      assert.ok(await app.isEnabled('#c-ok'));
+      await app.click('#c-cancel');
+      // Reopening clears the boxes, and other confirmations keep a single box.
+      await app.click('#start');
+      assert.equal(await app.locator('#confirm input:checked').count(), 0);
+      assert.ok(await app.isDisabled('#c-ok'));
+      await app.click('#c-cancel');
+      await app.check('input[value="restore"]');
+      await app.click('#start');
+      assert.equal(await app.locator('#confirm input:visible').count(), 1);
       await app.click('#c-cancel');
       const r = await app.evaluate((t) => chrome.runtime.sendMessage({ type: 'start', org: 'example-org', repo: 'example-repo', text: t, mode: 'delete' }), id);
       assert.equal(r.ok, false);
@@ -308,8 +341,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await app.click('#c-cancel');
       assert.equal(mock.restores.length, 0);
       await app.click('#restore');
-      await app.check('#c-check');
-      await app.click('#c-ok');
+      await accept(1);
       await until((r) => r.mode === 'restore');
       const r = await settled();
       assert.equal(r.status, 'completed', r.message);
@@ -364,12 +396,14 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       assert.match(await app.textContent('#batchinfo'), /2 batches.*first 10 now.*remaining 3 in a second run/);
       await app.click('#start');
       assert.equal(await app.textContent('#c-count'), '10 LFS objects');
-      await app.check('#c-check');
-      await app.click('#c-ok');
+      await accept(4);
       let r = await settled();
       assert.equal(r.ids.length, 10);
       assert.equal(mock.deletes.length, 10);
 
+      await app.click('#discard');
+      assert.equal(await app.locator('#confirm input:visible').count(), 1);
+      await app.click('#c-cancel');
       await app.reload();
       await app.waitForSelector('#queue');
       assert.ok(await app.isHidden('#clear'));
@@ -383,9 +417,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       const next = async (n) => {
         await app.click('#next');
         assert.match(await app.textContent('#c-count'), new RegExp(`^${n} LFS`));
-        assert.ok(await app.isDisabled('#c-ok'));
-        await app.check('#c-check');
-        await app.click('#c-ok');
+        await accept(4);
         await until((x) => x.ids.length === n && x.status !== 'running');
         return getRun();
       };
@@ -399,8 +431,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
 
       // Undoing a batch keeps the queue too.
       await app.click('#restore');
-      await app.check('#c-check');
-      await app.click('#c-ok');
+      await accept(1);
       await until((x) => x.mode === 'restore' && x.status === 'completed');
       mock.objects.get(ids[11]).state = 'Available';
       r = await next(2);
@@ -423,16 +454,14 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       const left = 12 - r.index;
       await app.click('#next');
       assert.equal(await app.textContent('#c-title'), 'Confirm next batch');
-      await app.check('#c-check');
-      await app.click('#c-ok');
+      await accept(1);
       await until((x) => x.batch.number === 2);
       await app.click('#stop');
       const s = await settled();
       assert.equal(s.ids.length, 10);
       assert.equal(s.batch.later, left - 10);
       await app.click('#discard');
-      await app.check('#c-check');
-      await app.click('#c-ok');
+      await accept(1);
       await app.click('#clear');
       await app.waitForSelector('#setup');
       opened = 0;
@@ -537,8 +566,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
         await app.waitForSelector('#start:enabled');
         await app.check('input[value="delete"]');
         await app.click('#start');
-        await app.check('#c-check');
-        await app.click('#c-ok');
+        await accept(4);
         if (SHOT) {
           await until((r) => r.index >= 137 && r.step, 600000);
           await app.screenshot({ path: SHOT });

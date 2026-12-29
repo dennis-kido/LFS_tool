@@ -102,6 +102,11 @@
       <p id="c-batch" class="muted" hidden></p>
       <p id="c-note" class="muted" hidden>The results of the current run will be replaced. Cancel and download them first if you need them.</p>
       <label class="choice"><input type="checkbox" id="c-check"> <span id="c-ack">I checked the repository and the number of objects.</span></label>
+      <div id="c-delete-checks" hidden>
+        <label class="choice"><input type="checkbox"> <span>The requester is an admin or owner of the repository.</span></label>
+        <label class="choice"><input type="checkbox"> <span>The customer understands deletion is permanent, and that any commits still referencing these objects will show missing LFS files.</span></label>
+        <label class="choice"><input type="checkbox"> <span>The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.</span></label>
+      </div>
       <div class="row end">
         <button value="cancel" id="c-cancel" autofocus>Cancel</button>
         <button value="ok" id="c-ok" class="danger solid" disabled>Delete</button>
