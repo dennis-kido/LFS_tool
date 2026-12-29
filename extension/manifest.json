@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "LFS Object Deleter",
+  "version": "1.0.0",
+  "description": "Deletes a confirmed list of Git LFS objects on the stafftools large_files page.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["https://admin.github.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Open LFS Object Deleter" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' data:; form-action 'none'; base-uri 'none'"
+  }
+}

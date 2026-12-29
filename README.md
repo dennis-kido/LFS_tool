@@ -13,3 +13,5 @@ CLI:
 ```bash
 python3 -m lfs_tool <customer-file>
 ```
+
+Chrome extension for deleting a list of objects on stafftools: see [extension/README.md](extension/README.md).

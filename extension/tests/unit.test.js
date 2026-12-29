@@ -1,0 +1,97 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const C = require('../core.js');
+const { fakeId } = require('./mock-server');
+
+const A = fakeId('a');
+const B = fakeId('b');
+
+test('parseIds accepts plain lists', () => {
+  assert.deepEqual(C.parseIds(`${A}\r\n\n${B}\n${A}\n`), { ok: true, ids: [A, B], duplicates: 1 });
+});
+
+test('parseIds rejects anything else', () => {
+  for (const bad of ['', '  \n', `sha256:${A}`, A.toUpperCase(), A.slice(1), `${A}0`, `${A},${B}`, `${A} ${B}`, `oid\n${A}`, `["${A}"]`, `"${A}"`, `${A}\nhello`]) {
+    assert.equal(C.parseIds(bad).ok, false, bad);
+  }
+  const many = Array.from({ length: C.MAX_IDS + 1 }, (_, i) => i.toString(16).padStart(64, '0')).join('\n');
+  assert.equal(C.parseIds(many).ok, false);
+});
+
+test('validateRepo', () => {
+  assert.ok(C.validateRepo('example-org', 'my.repo_1').ok);
+  for (const [o, r] of [['', 'r'], ['o', ''], ['o/x', 'r'], ['o', '..'], ['o', 'a/b'], ['o', 'a?b'], ['-o', 'r']]) assert.equal(C.validateRepo(o, r).ok, false);
+});
+
+test('checkUrl', () => {
+  const u = C.pageUrl('o', 'r', A);
+  assert.equal(u, `https://admin.github.com/stafftools/repositories/o/r/large_files?oid=${A}`);
+  assert.deepEqual(C.checkUrl(u, 'O', 'R'), { ok: true, oid: A });
+  assert.equal(C.checkUrl(u, 'o', 'r2').kind, 'unexpected');
+  assert.equal(C.checkUrl(undefined, 'o', 'r').kind, 'offsite');
+  assert.equal(C.checkUrl(u.replace('admin.', 'evil.'), 'o', 'r').kind, 'offsite');
+  assert.equal(C.checkUrl('https://admin.github.com/login', 'o', 'r').kind, 'login');
+  assert.equal(C.checkUrl('https://admin.github.com/sessions/sudo', 'o', 'r').kind, 'login');
+  assert.equal(C.checkUrl(`${u}&oid=${B}`, 'o', 'r').ok, false);
+});
+
+test('targetProblem', () => {
+  const base = 'https://admin.github.com/stafftools/repositories/o/r';
+  assert.equal(C.targetProblem(`${base}/large_files/${A}`, 'o', 'r', A), '');
+  assert.equal(C.targetProblem(`${base}/large_files/123`, 'o', 'r', A), '');
+  for (const t of [`${base}/large_files/purge`, `${base}/large_files/${B}`, `${base}/large_files/delete_all`, `${base}x/large_files/1`, 'https://example.com/x']) {
+    assert.notEqual(C.targetProblem(t, 'o', 'r', A), '', t);
+  }
+});
+
+test('confirmation screening', () => {
+  for (const ok of ['Are you sure?', `Delete ${A}?`, 'Are you sure you want to delete this file?', 'This action cannot be undone.', 'Archive this file? It can be restored later.']) {
+    assert.equal(C.confirmProblem(ok, A), '', ok);
+  }
+  for (const bad of ['Purge LFS objects?', 'Restore this file?', 'Delete all objects?', 'Are you sure you want to delete all LFS files?', 'Disable LFS?', `Delete ${B}?`, 'Delete this repository?']) {
+    assert.notEqual(C.confirmProblem(bad, A), '', bad);
+  }
+});
+
+test('config validation keeps safety limits', () => {
+  assert.ok(C.mergeConfig(C.DEFAULT_CONFIG).ok);
+  assert.equal(C.mergeConfig({ selectors: { objectRow: 'tr' } }).config.selectors.objectRow, 'tr');
+  for (const bad of [[], { origin: 'x' }, { timing: { delayBetweenObjectsMs: 0 } }, { text: { deleteButton: 'Purge' } }, { text: { confirmButtons: ['Restore'] } }, { text: { searchButton: 'Delete' } }, { text: { notFound: ['no'] } }, { selectors: { searchInput: '' } }]) {
+    assert.equal(C.mergeConfig(bad).ok, false, JSON.stringify(bad));
+  }
+});
+
+test('CSV log lists every object', () => {
+  const run = { org: 'o', repo: 'r', mode: 'delete', ids: [A, B, fakeId('c')], index: 1, results: [{ id: A, status: 'deleted', detail: 'a, "b"', at: 't' }], issue: { id: B, status: 'error', detail: '=1+1' } };
+  const lines = C.toCsv(run).trim().split('\r\n');
+  assert.equal(lines.length, 4);
+  assert.ok(lines[1].includes('"a, ""b"""'));
+  assert.ok(lines[2].includes("'=1+1"));
+  assert.ok(lines[3].includes(',pending,'));
+  assert.equal(C.summarize(run).counts.pending, 1);
+});
+
+test('docs link points at the published guide', () => {
+  const root = path.join(__dirname, '..', '..');
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const host = read('CNAME').trim();
+  assert.ok(read('extension/app.html').includes(`href="https://${host}/guide.html#use"`));
+  assert.ok(read('guide.html').includes('id="use"'));
+  assert.ok(read('index.html').includes('href="guide.html"'));
+  assert.match(read('.github/workflows/pages.yml'), /cp .*guide\.html/);
+});
+
+test('manifest is minimal and closed to websites', () => {
+  const dir = path.join(__dirname, '..');
+  const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  assert.equal(m.manifest_version, 3);
+  assert.deepEqual(m.permissions, ['storage', 'scripting']);
+  assert.deepEqual(m.host_permissions, ['https://admin.github.com/*']);
+  for (const k of ['externally_connectable', 'web_accessible_resources', 'content_scripts', 'optional_permissions']) assert.equal(m[k], undefined);
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /\bfetch\(|XMLHttpRequest|WebSocket|document\.cookie|innerHTML/, f);
+  }
+});

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Docs · LFS object extractor</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page guide">
+      <header class="hero">
+        <div class="topbar">
+          <p class="eyebrow">Git LFS review</p>
+          <a class="nav-button" href="index.html">Back to extractor</a>
+        </div>
+        <h1>How to use this tool</h1>
+        <p class="lede">
+          Pull the object IDs out of a customer file on the extraction page,
+          then delete those objects with the Chrome extension.
+        </p>
+        <nav class="toc" aria-label="Guide sections">
+          <a href="#extract">Extract object IDs</a>
+          <a href="#install">Install the extension</a>
+          <a href="#use">Use the extension</a>
+          <a href="#troubleshoot">If a run stops</a>
+        </nav>
+      </header>
+
+      <section id="extract" class="panel">
+        <h2>1. Extract object IDs</h2>
+        <ol>
+          <li>
+            On the <a href="index.html">extraction page</a>, drop the customer's
+            file into the box or click <strong>Choose file</strong>.
+          </li>
+          <li>Check the detected format, the object count and the list of IDs.</li>
+          <li>
+            Click <strong>Download object IDs</strong>. You get a
+            <code>.lfs-objects.txt</code> file with one ID per line.
+          </li>
+        </ol>
+        <ul>
+          <li>
+            Accepted files are <code>.csv</code>, <code>.json</code>,
+            <code>.ndjson</code>, <code>.jsonl</code> and <code>.txt</code>. The
+            content has to match a supported format.
+          </li>
+          <li>
+            The page finds Git LFS pointers, <code>sha256:</code> values and
+            bare 64-character IDs. Duplicates are removed.
+          </li>
+          <li>
+            <strong>Download converted TXT</strong> saves the same list of IDs
+            under a different file name.
+          </li>
+          <li>Your file is read in your browser and is not uploaded anywhere.</li>
+        </ul>
+      </section>
+
+      <section id="install" class="panel">
+        <h2>2. Install the Chrome extension</h2>
+        <h3>Get the files</h3>
+        <ol>
+          <li>
+            <a href="https://github.com/dennis-kido/LFS_tool/archive/refs/heads/main.zip">Download the ZIP</a>
+            from GitHub. You can also open the
+            <a href="https://github.com/dennis-kido/LFS_tool">repository</a> and
+            choose <strong>Code</strong>, then <strong>Download ZIP</strong>.
+          </li>
+          <li>Unzip it and move the folder somewhere permanent. Chrome needs the folder to stay there.</li>
+        </ol>
+        <p>If you use Git, you can clone the repository instead:</p>
+        <pre><code>git clone https://github.com/dennis-kido/LFS_tool.git</code></pre>
+
+        <h3>Add it to Chrome</h3>
+        <ol>
+          <li>Open <code>chrome://extensions</code> in Chrome.</li>
+          <li>Turn on <strong>Developer mode</strong> in the top right corner.</li>
+          <li>Click <strong>Load unpacked</strong>.</li>
+          <li>
+            Select the <code>extension</code> folder inside the downloaded
+            folder. This is the folder that contains <code>manifest.json</code>.
+          </li>
+          <li>
+            <strong>LFS Object Deleter</strong> now appears in the list. To keep
+            it handy, pin it from the puzzle-piece menu in the toolbar.
+          </li>
+        </ol>
+        <p class="muted">
+          To update later, replace the files with the newer version and click
+          the reload icon on the extension's card in <code>chrome://extensions</code>.
+        </p>
+      </section>
+
+      <section id="use" class="panel">
+        <h2>3. Use the extension</h2>
+        <ol>
+          <li>Sign in to stafftools in the same Chrome profile.</li>
+          <li>Click the <strong>LFS Object Deleter</strong> icon in the toolbar.</li>
+          <li>Enter the <strong>Organisation</strong> and <strong>Repository</strong>.</li>
+          <li>
+            Paste the IDs, or click <strong>Upload .txt file</strong> and pick
+            the file from step 1. Each line must be one 64-character lowercase
+            ID. A run takes up to 5,000 IDs.
+          </li>
+          <li>
+            Leave <strong>Dry run</strong> selected and click
+            <strong>Start dry run</strong>. This only searches and shows what
+            would be deleted.
+          </li>
+          <li>
+            Click <strong>New run</strong>, choose <strong>Delete</strong> and
+            click <strong>Review and delete…</strong>. Check the repository and
+            the count, tick the box and confirm.
+          </li>
+        </ol>
+        <p class="note">
+          The first time you use it, delete one or two objects and check the
+          result in stafftools before running a large batch.
+        </p>
+
+        <h3>During a run</h3>
+        <p>
+          The extension works in a separate stafftools tab. Leave that tab
+          alone while the run is active. <strong>View stafftools tab</strong>
+          shows it.
+        </p>
+        <ul>
+          <li><strong>Pause</strong> waits until the current object is finished. <strong>Resume</strong> carries on.</li>
+          <li><strong>Stop</strong> ends the run. Objects already deleted stay deleted.</li>
+          <li><strong>Download results (CSV)</strong> saves the outcome for every ID.</li>
+        </ul>
+        <p>
+          Each deletion takes a few seconds, so 400 objects take roughly half an hour.
+        </p>
+
+        <h3>Results</h3>
+        <dl class="glossary">
+          <dt>Deleted</dt>
+          <dd>The extension clicked Delete, searched again and saw the object as Archived.</dd>
+          <dt>Found (dry run)</dt>
+          <dd>The object is Available and would be deleted.</dd>
+          <dt>Already deleted</dt>
+          <dd>The object was already Archived, so it was skipped.</dd>
+          <dt>Not found</dt>
+          <dd>The search reported that the object does not exist.</dd>
+          <dt>Error</dt>
+          <dd>The run stopped on this object before clicking Delete.</dd>
+          <dt>Unverified</dt>
+          <dd>Delete may have been clicked, but the result was not confirmed. Check this object in stafftools.</dd>
+        </dl>
+        <p>
+          The extension only clicks Delete for an Available object whose ID
+          matches exactly. It never clicks Purge, Restore, Disable, Rebuild or Default.
+        </p>
+      </section>
+
+      <section id="troubleshoot" class="panel">
+        <h2>If a run stops</h2>
+        <p>Read the message at the top of the run and look at the stafftools tab.</p>
+        <ul>
+          <li><strong>Login redirect or access denied:</strong> sign in to stafftools again, then click <strong>Resume</strong>.</li>
+          <li><strong>Unexpected page:</strong> check the organisation and repository names and that you can open the page yourself.</li>
+          <li><strong>Repeated errors:</strong> stafftools may be slow or limiting requests. Wait a while, then resume.</li>
+          <li>
+            <strong>Unrecognised result, state or confirmation:</strong> the
+            page looks different from what the extension expects. Check the
+            object by hand. <strong>Advanced settings</strong> lets you adjust
+            selectors and the wording used for missing objects and confirm buttons.
+          </li>
+          <li>
+            <strong>Unverified deletion:</strong> resuming searches that ID
+            again. If it is Archived it counts as deleted. If it is still
+            Available, the extension clicks Delete again.
+          </li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>
