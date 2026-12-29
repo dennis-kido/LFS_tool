@@ -12,8 +12,9 @@
   const DELETE_LABEL = 'Delete';
   const RESTORE_LABEL = 'Restore';
   const ID_RE = /^[0-9a-f]{64}$/;
-  const MAX_IDS = 5000;
-  const MAX_INPUT_BYTES = 1024 * 1024;
+  const MAX_IDS = 5000; // per run; longer lists are split into batches
+  const MAX_TOTAL_IDS = 50000; // keeps the stored queue well inside the storage quota
+  const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 
   const FORBIDDEN_ACTION_RE = /purge|restore|disable|rebuild|default|destroy[\s_-]*all|nuke|wipe/i;
   const FORBIDDEN_CONFIRM_RE = new RegExp(
@@ -125,7 +126,7 @@
 
   function parseIds(input) {
     const text = String(input == null ? '' : input).replace(/^\uFEFF/, '');
-    if (text.length > MAX_INPUT_BYTES) return { ok: false, error: 'Input is larger than 1 MB.' };
+    if (text.length > MAX_INPUT_BYTES) return { ok: false, error: 'Input is larger than 4 MB.' };
     const lines = text.split(/\r\n|\n|\r/);
     const seen = new Set();
     const ids = [];
@@ -152,7 +153,7 @@
       };
     }
     if (!ids.length) return { ok: false, error: 'No object IDs provided.' };
-    if (ids.length > MAX_IDS) return { ok: false, error: `Too many object IDs (${ids.length}). The limit is ${MAX_IDS} per run.` };
+    if (ids.length > MAX_TOTAL_IDS) return { ok: false, error: `Too many object IDs (${ids.length}). The limit is ${MAX_TOTAL_IDS} in one list.` };
     return { ok: true, ids, duplicates };
   }
 
@@ -276,6 +277,13 @@
     return run.results.filter((r) => r.status === 'deleted' || r.status === 'unverified').map((r) => r.id);
   }
 
+  // IDs still to process in a batched list: anything left in an unfinished batch, then later batches.
+  function remainingIds(run, queue) {
+    if (!queue) return [];
+    const left = run && run.batch && run.batch.key === queue.key ? run.ids.slice(run.index) : [];
+    return left.concat(queue.later);
+  }
+
   function summarize(run) {
     const counts = {};
     for (const k of Object.keys(RESULT_LABELS)) counts[k] = 0;
@@ -302,7 +310,7 @@
   }
 
   const api = {
-    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_INPUT_BYTES,
+    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,

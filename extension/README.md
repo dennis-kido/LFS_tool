@@ -17,7 +17,7 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
 
 
 1. Enter the organisation and repository.
-2. Click **Use with LFS Object Deleter** on the website to prefill the IDs, or paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line (up to 5,000).
+2. Click **Use with LFS Object Deleter** on the website to prefill the IDs, or paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line (up to 50,000). Lists over 5,000 run in batches of 5,000; each later batch is started and confirmed by hand, and unfinished IDs are kept.
 3. Start with **Dry run**, which only searches. Then try **Delete** on one or two objects before a large batch.
 4. Delete mode asks you to confirm the repository and the object count.
 5. To undo a finished delete run, click **Restore … deleted objects**. To restore any list, choose **Restore** mode.
