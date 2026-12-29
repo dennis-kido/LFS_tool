@@ -56,6 +56,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html guide.html lfs-object-deleter.zip app.js lfs-core.js styles.css .nojekyll _site/
+          mkdir -p _site/extension && cp extension/core.js _site/extension/
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3

@@ -76,9 +76,9 @@ function enqueue(fn, reply) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg && msg.type === 'handoff') {
+  if (msg && (msg.type === 'handoff' || msg.type === 'purgeHandoff')) {
     if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.origin !== C.SITE_ORIGIN) return false;
-    return enqueue(() => handoff(msg.text), reply);
+    return enqueue(() => (msg.type === 'handoff' ? handoff(msg.text) : purgeHandoff(msg)), reply);
   }
   // Only this extension's own control page may command the worker.
   if (sender.id !== chrome.runtime.id || !sender.url || sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL('app.html')) return false;
@@ -89,6 +89,11 @@ async function command(msg) {
   switch (msg.type) {
     case 'start': return start(msg);
     case 'purge': return startPurge(msg);
+    case 'cancelPurge': {
+      const { purgeAsk } = await chrome.storage.session.get('purgeAsk');
+      if (purgeAsk && purgeAsk.key === msg.key) await chrome.storage.session.remove('purgeAsk');
+      return { ok: true };
+    }
     case 'restoreRun': {
       // Undo a finished delete run, using only what that run recorded.
       const ids = C.restorableIds(run);
@@ -470,6 +475,18 @@ async function applyOne(id, obs) {
 
 // ---------- Purge all: one attempt, no retries, no resume ----------
 
+// Only records a request for the user to review. The website can never start a purge.
+async function purgeHandoff(msg) {
+  if (isActive()) return { ok: false, error: 'A run is already in progress in the LFS Object Deleter. Finish or stop it first.' };
+  if (typeof msg.link !== 'string' || msg.link.length > 2000) return { ok: false, error: 'No valid repository link provided.' };
+  if (msg.acknowledged !== C.PURGE.acknowledgements) return { ok: false, error: 'Tick all three checks first.' };
+  const repo = C.parseRepoLink(msg.link);
+  if (!repo.ok) return repo;
+  await chrome.storage.session.set({ purgeAsk: { key: crypto.randomUUID(), org: repo.org, repo: repo.repo, at: Date.now() } });
+  await showApp();
+  return { ok: true };
+}
+
 async function startPurge(msg) {
   if (isActive()) return { ok: false, error: 'Another run is in progress.' };
   if (C.remainingIds(run, queue).length) return { ok: false, error: 'Finish or discard the remaining objects first.' };
@@ -477,8 +494,15 @@ async function startPurge(msg) {
   if (!repo.ok) return repo;
   const name = `${repo.org}/${repo.repo}`;
   const c = msg.confirm || {};
-  if (c.mode !== 'purge' || c.repo !== name || c.typed !== name || c.acknowledged !== C.PURGE.acknowledgements) return { ok: false, error: 'The purge was not confirmed for this repository.' };
+  if (c.mode !== 'purge' || c.repo !== name || c.typed !== name) return { ok: false, error: 'The purge was not confirmed for this repository.' };
+  const { purgeAsk } = await chrome.storage.session.get('purgeAsk');
+  if (!purgeAsk || purgeAsk.key !== msg.key || purgeAsk.org !== repo.org || purgeAsk.repo !== repo.repo) return { ok: false, error: 'This purge request is no longer valid. Start again from the website.' };
+  if (!C.purgeAskLive(purgeAsk)) {
+    await chrome.storage.session.remove('purgeAsk');
+    return { ok: false, error: 'This purge request expired. Start again from the website.' };
+  }
   const config = await loadConfig();
+  await chrome.storage.session.remove('purgeAsk'); // each request works once
   const startedAt = now();
   queue = null;
   run = {

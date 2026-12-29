@@ -42,7 +42,8 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
   const siteServer = http.createServer((req, res) => {
     const f = path.basename(new URL(req.url, 'http://x').pathname) || 'index.html';
-    const file = path.join(__dirname, '..', '..', f);
+    const shared = new URL(req.url, 'http://x').pathname === '/extension/core.js';
+    const file = shared ? path.join(__dirname, '..', 'core.js') : path.join(__dirname, '..', '..', f);
     if (!TYPES[path.extname(f)] || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] });
     res.end(fs.readFileSync(file));
@@ -477,59 +478,112 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
 
     const REPO = 'example-org/example-repo';
     const cmd = (msg) => app.evaluate((x) => chrome.runtime.sendMessage(x), msg);
-    const goodConfirm = { repo: REPO, mode: 'purge', typed: REPO, acknowledged: 4 };
-    const purgeCmd = (confirm = goodConfirm) => cmd({ type: 'purge', org: 'example-org', repo: 'example-repo', confirm });
+    const goodConfirm = { repo: REPO, mode: 'purge', typed: REPO };
+    const getAsk = () => app.evaluate(async () => (await chrome.storage.session.get('purgeAsk')).purgeAsk);
+    const seedAsk = (at = Date.now()) => app.evaluate((t) => chrome.storage.session.set({ purgeAsk: { key: 'k1', org: 'example-org', repo: 'example-repo', at: t } }), at);
+    const purgeCmd = async (confirm = goodConfirm) => {
+      await seedAsk();
+      return cmd({ type: 'purge', key: 'k1', org: 'example-org', repo: 'example-repo', confirm });
+    };
+    async function fillPurge(home) {
+      await home.click('#open-purge');
+      await home.fill('#purge-link', 'https://github.com/example-org/example-repo/tree/main');
+      for (const b of await home.locator('.purge-check input').all()) await b.check();
+    }
+    const purgeSays = (home, id, re) => home.waitForFunction(([i, s]) => new RegExp(s).test(document.getElementById(i).textContent), [id, re.source]);
 
-    await test('purge requires every checkbox and the typed repository', async () => {
+    await test('homepage purge explains a missing or outdated extension', async () => {
+      const other = await context.newPage();
+      await other.goto(site.replace('localhost', '127.0.0.1'));
+      await fillPurge(other);
+      await purgeSays(other, 'purge-status', /not found/);
+      assert.equal(await other.getAttribute('#purge-status a', 'href'), 'guide.html#install');
+      await other.evaluate(() => document.documentElement.setAttribute('data-lfs-deleter', 'ready'));
+      await other.click('#purge-continue');
+      await purgeSays(other, 'purge-status', /out of date/);
+      await other.close();
+      opened = 0;
+    });
+
+    await test('homepage purge hands off and needs the typed repository in the extension', async () => {
       await fresh({ purge: 'modal' });
-      for (const bad of [{}, { ...goodConfirm, typed: 'example-repo' }, { ...goodConfirm, acknowledged: 3 }, { ...goodConfirm, mode: 'delete' }]) assert.equal((await purgeCmd(bad)).ok, false);
+      assert.equal(await app.locator('input[value="purge"]').count(), 0);
+      assert.equal((await cmd({ type: 'purge', key: 'k1', org: 'example-org', repo: 'example-repo', confirm: goodConfirm })).ok, false);
+      for (const bad of [{}, { ...goodConfirm, typed: 'example-repo' }, { ...goodConfirm, mode: 'delete' }]) assert.equal((await purgeCmd(bad)).ok, false);
+      await seedAsk(Date.now() - 3600000);
+      assert.match((await cmd({ type: 'purge', key: 'k1', org: 'example-org', repo: 'example-repo', confirm: goodConfirm })).error, /expired/);
       assert.equal((await cmd({ type: 'start', org: 'example-org', repo: 'example-repo', text: fakeId(1), mode: 'purge', confirm: { ...goodConfirm, count: 1 } })).ok, false);
-      await app.check('input[value="purge"]');
-      assert.ok(await app.isHidden('#ids'));
-      assert.match(await app.textContent('#purgeinfo'), /example-org\/example-repo/);
-      await app.click('#start');
-      assert.equal(await app.textContent('#c-purge-repo'), REPO);
-      const boxes = await app.locator('#confirm input[type="checkbox"]:visible').all();
-      assert.equal(boxes.length, 4);
-      await app.fill('#c-typed', REPO);
-      for (const b of boxes) { assert.ok(await app.isDisabled('#c-ok')); await b.check(); }
-      assert.ok(await app.isEnabled('#c-ok'));
-      await boxes[2].uncheck();
-      assert.ok(await app.isDisabled('#c-ok'));
-      await boxes[2].check();
-      for (const wrong of ['example-repo', 'example-org/example', 'Example-org/example-repo']) {
-        await app.fill('#c-typed', wrong);
-        assert.ok(await app.isDisabled('#c-ok'));
-      }
-      await app.press('#c-typed', 'Enter');
-      assert.ok(await app.isVisible('#confirm'));
-      await app.click('#c-cancel');
+
+      const home = await context.newPage();
+      await home.goto(site);
+      await home.click('#open-purge');
+      assert.ok(await home.isHidden('#purge-status'));
+      await home.fill('#purge-link', 'https://example.com/a/b');
+      assert.match(await home.getAttribute('#purge-repo', 'class'), /bad/);
+      await home.fill('#purge-link', 'https://github.com/example-org/example-repo.git');
+      assert.equal(await home.textContent('#purge-repo'), `Repository: ${REPO}`);
+      const boxes = await home.locator('.purge-check input').all();
+      assert.equal(boxes.length, 3);
+      for (const b of boxes) { assert.ok(await home.isDisabled('#purge-continue')); await b.check(); }
+      if (process.env.PURGE_SHOTS) await home.screenshot({ path: process.env.PURGE_SHOTS });
+
+      // Scripted clicks are ignored.
+      await home.evaluate(() => document.getElementById('purge-continue').click());
+      await new Promise((res) => setTimeout(res, 300));
+      assert.equal(await getAsk(), undefined);
+      await home.reload();
+
+      // Cancelling in the extension drops the request.
+      await fillPurge(home);
+      await home.click('#purge-continue');
+      await app.waitForSelector('#purge-ask');
+      await app.click('#p-cancel');
+      await app.waitForSelector('#setup');
+      assert.equal(await getAsk(), undefined);
+
+      await home.bringToFront();
+      await fillPurge(home);
+      await home.click('#purge-continue');
+      await purgeSays(home, 'purge-done', /waiting/);
+      await app.waitForSelector('#purge-ask');
+      assert.equal(await app.textContent('#p-repo'), REPO);
+      assert.ok(await app.isHidden('#setup'));
+      assert.equal(await getRun(), undefined);
       assert.equal(mock.log.length, 0);
-      await app.click('#start');
-      assert.equal(await app.inputValue('#c-typed'), '');
-      await app.fill('#c-typed', REPO);
+      for (const wrong of ['example-repo', 'example-org/example', 'Example-org/example-repo']) {
+        await app.fill('#p-typed', wrong);
+        assert.ok(await app.isDisabled('#p-go'));
+      }
+      await app.fill('#p-typed', REPO);
       if (process.env.PURGE_SHOTS) await app.screenshot({ path: '/tmp/p-confirm.png' });
-      await accept(4);
+      const ask = await getAsk();
+      await app.click('#p-go');
       const r = await settled();
       assert.equal(r.purge.outcome, 'reported', r.message);
       assert.deepEqual(mock.purges, [{ csrf: true, method: 'delete' }]);
       await app.waitForSelector('#clear');
+      assert.ok(await app.isHidden('#handoff'));
       assert.match(await app.textContent('#purge-result'), /HTTP status200.*has been queued/);
       for (const id of ['#pause', '#resume', '#stop', '#restore', '#bar']) assert.ok(await app.isHidden(id));
       for (const type of ['resume', 'pause', 'stop']) assert.equal((await cmd({ type })).ok, false);
-      if (process.env.PURGE_SHOTS) await app.screenshot({ path: '/tmp/p-result.png' });
+      assert.equal((await cmd({ type: 'purge', key: ask.key, org: ask.org, repo: ask.repo, confirm: goodConfirm })).ok, false);
       const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
       assert.match(fs.readFileSync(await dl.path(), 'utf8'), /,purge,,reported,.*HTTP 200/);
+
+      // A new request waits behind the finished results.
+      await home.bringToFront();
+      await fillPurge(home);
+      await home.click('#purge-continue');
+      await app.waitForSelector('#handoff');
       await app.click('#clear');
+      await app.waitForSelector('#purge-ask');
+      assert.equal(await app.inputValue('#p-typed'), '');
+      await app.click('#p-cancel');
       await app.waitForSelector('#ids');
-      // Later confirmations are back to normal.
-      await app.fill('#ids', fakeId(1));
-      await app.check('input[value="delete"]');
-      await app.click('#start');
-      assert.ok(await app.isHidden('#c-typed'));
-      assert.ok(await app.isVisible('#c-body'));
-      await app.click('#c-cancel');
       assert.equal(mock.purges.length, 1);
+      await home.close();
+      await app.bringToFront();
+      opened = 0;
     });
 
     for (const purge of ['details', 'unlinked', 'template']) {
