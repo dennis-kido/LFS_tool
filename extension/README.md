@@ -2,7 +2,7 @@
 
 Deletes or restores a list of Git LFS objects one by one on
 `https://admin.github.com/stafftools/repositories/<org>/<repo>/large_files`,
-using the session you are already signed in with. A separate **Purge all** flow, started from the website, can remove every LFS object in a repository's network.
+using the session you are already signed in with.
 
 ## Install
 
@@ -26,7 +26,6 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
    - The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.
 5. To undo a finished delete run, click **Restore … deleted objects**. To restore any list, choose **Restore** mode.
 6. Use **Pause**, **Resume** and **Stop** at any time, and **Download results (CSV)** for the per-object log.
-7. To purge everything, click **Purge all** on the website. In the extension window that opens, enter the repository link, tick the last three confirmations above and click **Purge**. There is no second confirmation.
 
 ## What it does for each ID
 
@@ -42,18 +41,7 @@ A restore run works the other way round: it submits the per-object **Restore** f
 
 It also stops on login redirects, security challenges, pages outside the expected repository, a closed tab, and three errors in a row. An action is never submitted twice automatically. If a run stops after one was submitted, **Resume** searches that ID again first.
 
-Dry run, Delete and Restore never use Purge LFS objects. No mode uses Restore LFS objects, Disable, Rebuild or Default, and a delete run never uses Restore. It accepts one confirmation prompt or dialog per object, and refuses prompts that mention those actions, bulk deletion or another ID, or that ask for typed input.
-
-## Purge all
-
-Only a confirmed purge can use the Danger Zone **Purge LFS objects** control. It has its own command and page actions, and per-object modes also refuse any request identical to the purge request.
-
-- The website can only ask, on a real click, for the purge window (`purge.html`) to open. It passes no input and cannot read or control that window. Only that window can start a purge, once. The result is shown there and on the extension's main screen.
-
-- It requires exactly one such control in the Danger Zone, opening a dialog titled "Purge LFS objects" that asks "Are you sure you want to remove all LFS objects from this repository's network?" and offers **Cancel** and **Delete LFS objects**.
-- The form must post, with a CSRF token, to a recognisable bulk LFS removal path under the same repository that no other control uses. Anything missing or ambiguous is refused and nothing is sent. These rules are fixed in `core.js` and `page.js`.
-- The attempt is recorded before sending. The extension submits at most once, never retries, and offers no pause or resume.
-- The result shows the HTTP status, the page reached and any message stafftools returned. It is marked as accepted only when a new message says so; otherwise the outcome is reported as an error or unknown.
+The extension never uses Purge LFS objects, Restore LFS objects, Disable, Rebuild or Default, and a delete run never uses Restore. It accepts one confirmation prompt or dialog per object, and refuses prompts that mention those actions, bulk deletion or another ID, or that ask for typed input.
 
 ## Settings
 
@@ -61,7 +49,7 @@ Only a confirmed purge can use the Danger Zone **Purge LFS objects** control. It
 
 ## Permissions
 
-A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**. It can only prefill the form or ask for the purge window to open. After an install or update it is also added to website tabs that are already open.
+A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**. It can only prefill the form. After an install or update it is also added to website tabs that are already open.
 
 `storage` (run progress and settings, kept locally), `scripting`, access to `https://admin.github.com`, and access to the website so open tabs reconnect after an install or update. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials, and websites cannot start or control a run.
 

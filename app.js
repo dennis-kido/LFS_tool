@@ -204,40 +204,4 @@
     if (result.ok) showHandoff("The IDs are filled in on the LFS Object Deleter tab.", "ok");
     else showHandoff(String(result.error || "The IDs could not be sent."), "error");
   });
-
-  // The purge prompt itself is an extension window. This page only asks for it to open.
-  var purgeStatus = document.getElementById("purge-status");
-  var purgeTimer = null;
-
-  function showPurge(message, kind) {
-    purgeStatus.hidden = false;
-    purgeStatus.className = "handoff-status " + kind;
-    purgeStatus.textContent = message;
-  }
-
-  document.getElementById("open-purge").addEventListener("click", function () {
-    clearTimeout(purgeTimer);
-    if (document.documentElement.getAttribute("data-lfs-deleter-purge") !== "window") {
-      showMissing(purgeStatus);
-      return;
-    }
-    showPurge("Opening the purge window…", "");
-    purgeTimer = setTimeout(function () {
-      showPurge("The extension did not respond. Reload this page and try again.", "error");
-    }, 8000);
-    document.dispatchEvent(new CustomEvent("lfs-deleter:open-purge", { detail: "open" }));
-  });
-
-  document.addEventListener("lfs-deleter:purge-result", function (event) {
-    var result;
-    try {
-      result = JSON.parse(event.detail);
-    } catch (err) {
-      return;
-    }
-    if (!result) return;
-    clearTimeout(purgeTimer);
-    if (result.ok) showPurge("The purge window is open.", "ok");
-    else showPurge(String(result.error || "The purge window could not be opened."), "error");
-  });
 })();

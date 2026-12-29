@@ -176,7 +176,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
         'The customer understands deletion is permanent, and that any commits still referencing these objects will show missing LFS files.',
         'The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.',
       ]);
-      for (const b of await app.locator('#confirm input[type="checkbox"]').all()) await b.check();
+      for (const b of await app.locator('#confirm input').all()) await b.check();
       assert.ok(await app.isEnabled('#c-ok'));
       await app.click('#c-cancel');
       // Reopening clears the boxes, and other confirmations keep a single box.
@@ -475,144 +475,8 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       opened = 0;
     });
 
-    const REPO = 'example-org/example-repo';
-    const cmd = (msg, p = app) => p.evaluate((x) => chrome.runtime.sendMessage(x), msg);
-    const goodConfirm = { repo: REPO, mode: 'purge', acknowledged: 3 };
-    const purgeMsg = (confirm = goodConfirm) => ({ type: 'purge', org: 'example-org', repo: 'example-repo', confirm });
-    // Stands in for the window the worker opens, without clicking through the website each time.
-    async function purgePage() {
-      const p = await context.newPage();
-      await p.goto(`chrome-extension://${extId}/purge.html`);
-      await p.evaluate(async () => { const t = await chrome.tabs.getCurrent(); await chrome.storage.session.set({ purgeWindow: { windowId: t.windowId, tabId: t.id } }); });
-      return p;
-    }
-    async function purgeCmd(confirm = goodConfirm) {
-      const p = await purgePage();
-      const r = await cmd(purgeMsg(confirm), p);
-      await p.close();
-      await app.bringToFront();
-      opened--;
-      return r;
-    }
-
-    await test('homepage asks to install or update a missing extension', async () => {
-      const other = await context.newPage();
-      await other.goto(site.replace('localhost', '127.0.0.1') + '/index.html');
-      await other.click('#open-purge');
-      assert.match(await other.textContent('#purge-status'), /Install or update/);
-      assert.equal(await other.getAttribute('#purge-status a', 'href'), 'guide.html#install');
-      await other.evaluate(() => { document.documentElement.setAttribute('data-lfs-deleter', 'ready'); document.documentElement.setAttribute('data-lfs-deleter-purge', 'ready'); });
-      await other.click('#open-purge');
-      assert.match(await other.textContent('#purge-status'), /Install or update/);
-      await other.close();
-      opened = 0;
-    });
-
-    await test('purge runs in one step from the extension window', async () => {
-      await fresh({ purge: 'modal' });
-      assert.equal(await app.locator('input[value="purge"]').count(), 0);
-      assert.equal((await cmd(purgeMsg())).ok, false);
-      assert.equal((await cmd({ type: 'start', org: 'example-org', repo: 'example-repo', text: fakeId(1), mode: 'purge', confirm: { ...goodConfirm, count: 1 } })).ok, false);
-      for (const bad of [{}, { ...goodConfirm, acknowledged: 2 }, { ...goodConfirm, mode: 'delete' }]) assert.equal((await purgeCmd(bad)).ok, false);
-      await app.evaluate(() => chrome.storage.session.remove('purgeWindow'));
-
-      const home = await context.newPage();
-      await home.goto(site + '/index.html');
-      await home.evaluate(() => document.getElementById('open-purge').click());
-      await new Promise((res) => setTimeout(res, 300));
-      assert.ok(!context.pages().some((p) => p.url().endsWith('purge.html')));
-      const [w] = await Promise.all([context.waitForEvent('page'), home.click('#open-purge')]);
-      w.on('pageerror', (e) => pageErrors.push(e.message));
-      await w.waitForSelector('#go');
-      assert.equal(await w.textContent('#go'), 'Purge');
-      assert.equal(await w.textContent('#ask .banner'), 'This will purge all LFS objects.');
-      assert.equal((await cmd({ type: 'clear' }, w).catch(() => undefined)), undefined);
-      await w.fill('#repolink', 'https://example.com/a/b');
-      assert.equal(await w.getAttribute('#repoinfo', 'class'), 'bad');
-      await w.fill('#repolink', 'https://github.com/example-org/example-repo.git');
-      assert.equal(await w.textContent('#repoinfo'), `Repository: ${REPO}`);
-      const boxes = await w.locator('#ask input[type="checkbox"]').all();
-      assert.equal(boxes.length, 3);
-      for (const b of boxes) { assert.ok(await w.isDisabled('#go')); await b.check(); }
-      await w.press('#repolink', 'Enter');
-      assert.equal(mock.log.length, 0);
-      if (process.env.PURGE_SHOTS) { await w.setViewportSize({ width: 580, height: 520 }); await w.screenshot({ path: '/tmp/w1.png' }); }
-      await w.click('#go');
-      const r = await settled();
-      assert.equal(r.purge.outcome, 'reported', r.message);
-      assert.deepEqual(mock.purges, [{ csrf: true, method: 'delete' }]);
-      await w.waitForSelector('#message');
-      assert.match(await w.textContent('#result'), /HTTP status200.*has been queued/);
-      if (process.env.PURGE_SHOTS) await w.screenshot({ path: '/tmp/w2.png' });
-      assert.match((await cmd(purgeMsg(), w)).error, /no longer/);
-      for (const type of ['resume', 'pause', 'stop']) assert.equal((await cmd({ type })).ok, false);
-      await w.close();
-      await home.close();
-      await app.bringToFront();
-      await app.waitForSelector('#clear');
-      for (const id of ['#pause', '#resume', '#stop', '#restore', '#bar']) assert.ok(await app.isHidden(id));
-      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
-      assert.match(fs.readFileSync(await dl.path(), 'utf8'), /,purge,,reported,.*HTTP 200/);
-      await app.click('#clear');
-      await app.waitForSelector('#ids');
-      assert.equal(mock.purges.length, 1);
-      opened = 0;
-    });
-
-    for (const purge of ['details', 'unlinked', 'template']) {
-      await test(`purge finds the dialog (${purge})`, async () => {
-        await fresh({ purge });
-        assert.ok((await purgeCmd()).ok);
-        const r = await settled();
-        assert.equal(r.purge.outcome, 'reported', r.message);
-        assert.equal(mock.purges.length, 1);
-      });
-    }
-
-    for (const [purge, re] of [
-      ['missing', /no "Purge/], ['direct', /acts directly/], ['twotriggers', /more than one/], ['outsidezone', /outside the Danger Zone/],
-      ['badtitle', /not titled/], ['badquestion', /expected question/], ['input', /asks for input/], ['twook', /found 2/],
-      ['outside', /outside this repository/], ['unclear', /not recognisable/], ['restore', /not recognisable/], ['nocsrf', /CSRF/],
-    ]) {
-      await test(`purge refuses ${purge}`, async () => {
-        await fresh({ purge });
-        assert.ok((await purgeCmd()).ok);
-        const r = await settled();
-        assert.equal(r.purge.outcome, 'not_sent');
-        assert.match(r.message, re);
-        assert.ok(!mock.log.some((l) => l.startsWith('POST')));
-      });
-    }
-
-    for (const [after, outcome] of [['silent', 'unknown'], ['error', 'error'], ['500', 'error'], ['hang', 'unknown'], ['login', 'unknown'], ['elsewhere', 'unknown']]) {
-      await test(`purge reports ${after} and does not retry`, async () => {
-        await fresh({ purge: 'modal', after }, after === 'hang' ? { timing: { ...FAST.timing, pageTimeoutMs: 3000 } } : FAST);
-        assert.ok((await purgeCmd()).ok);
-        const r = await settled();
-        assert.equal(r.purge.outcome, outcome, JSON.stringify(r.purge));
-        assert.match(r.message, /will not try again/);
-        if (after === '500') assert.match(r.purge.excerpt, /Something broke/);
-        await new Promise((res) => setTimeout(res, 200));
-        assert.equal(mock.purges.length, 1);
-      });
-    }
-
-    await test('an interrupted purge is never resent', async () => {
-      await fresh({ purge: 'modal' });
-      await app.evaluate(() => chrome.storage.local.set({ run: { org: 'example-org', repo: 'example-repo', mode: 'purge', confirmed: true, ids: [], index: 0, results: [], purge: { sent: true }, status: 'running', tabId: 1, startedAt: new Date().toISOString() } }));
-      const cdp = await context.newCDPSession(app);
-      const { targetInfos } = await cdp.send('Target.getTargets');
-      await cdp.send('Target.closeTarget', { targetId: targetInfos.find((t) => t.type === 'service_worker' && t.url.includes(extId)).targetId });
-      await new Promise((res) => setTimeout(res, 500));
-      await cmd({ type: 'ping' });
-      const r = await settled(5000);
-      assert.equal(r.purge.outcome, 'unknown');
-      assert.equal((await cmd({ type: 'resume' })).ok, false);
-      assert.equal(mock.log.length, 0);
-    });
-
     await test('delete mode cannot send the purge request', async () => {
-      await fresh({ purge: 'shared' });
+      await fresh({ purgeDialog: true });
       await begin([mock.add(1, 'Available', 'sharedpurge')]);
       const r = await settled();
       assert.equal(r.status, 'halted');
@@ -741,8 +605,9 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await mgr.evaluate((id) => new Promise((r) => chrome.developerPrivate.reload(id, { failQuietly: false }, r)), extId);
       await mgr.close();
       await home.waitForFunction((b) => document.documentElement.getAttribute('data-lfs-deleter-bridge') !== b, before, { timeout: 15000 });
-      const [w] = await Promise.all([context.waitForEvent('page'), home.click('#open-purge')]);
-      await w.waitForSelector('#go');
+      await home.setInputFiles('#file-input', { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from(fakeId(1)) });
+      const [w] = await Promise.all([context.waitForEvent('page'), home.click('#use-deleter')]);
+      await w.waitForFunction((v) => document.getElementById('ids') && document.getElementById('ids').value === v, fakeId(1));
       await w.close();
       await home.close();
       opened = 0;

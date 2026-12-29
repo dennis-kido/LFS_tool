@@ -25,7 +25,7 @@ async function act(msg) {
 const fmt = (n) => n.toLocaleString('en-US');
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
 const VERBS = { dry: 'check', delete: 'delete', restore: 'restore' };
-const MODES = { dry: 'Dry run', delete: 'Delete mode', restore: 'Restore mode', purge: 'Purge all mode' };
+const MODES = { dry: 'Dry run', delete: 'Delete mode', restore: 'Restore mode' };
 
 function batchPlan(n, m) {
   if (n <= C.MAX_IDS) return '';
@@ -228,31 +228,6 @@ function applyPrefill() {
   $('repolink').focus();
 }
 
-function renderPurge(run) {
-  const p = run.purge || {};
-  const running = run.status === 'running';
-  document.title = 'Purge all · LFS Object Deleter';
-  $('run-title').textContent = `${run.org}/${run.repo}`;
-  $('run-meta').textContent = `${MODES.purge} · started ${new Date(run.startedAt).toLocaleString()}`;
-  $('run-status').textContent = running ? 'running' : C.PURGE_OUTCOMES[p.outcome] || C.PURGE_OUTCOMES.unknown;
-  const bad = p.outcome === 'not_sent' || p.outcome === 'error';
-  $('run-status').className = `pill plain ${running ? 'running' : bad ? 'halted' : p.outcome === 'reported' ? 'running' : 'paused'}`;
-  $('current').textContent = running ? run.step || '' : '';
-  $('message').textContent = run.message || '';
-  $('message').hidden = !run.message;
-  $('message').className = `banner ${bad ? 'error' : p.outcome === 'reported' ? '' : 'warn'}`;
-  const rows = [];
-  if (p.target && p.sent) rows.push(['Request sent to', p.target]);
-  if (p.status) rows.push(['HTTP status', String(p.status)]);
-  if (p.page) rows.push([p.redirected ? 'Redirected to' : 'Reply from', p.page]);
-  if (p.title) rows.push(['Page title', p.title]);
-  if (p.status) rows.push(['Message', (p.messages || []).join(' · ') || 'No message found in the reply.']);
-  if (p.excerpt) rows.push(['Start of reply', p.excerpt]);
-  $('purge-result').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', k), el('dd', v)]));
-  for (const id of ['pause', 'resume', 'stop', 'restore', 'queue']) $(id).hidden = true;
-  $('clear').hidden = running;
-}
-
 function render(run) {
   current = run || null;
   loaded = true;
@@ -265,11 +240,6 @@ function render(run) {
     applyPrefill();
     return;
   }
-  const purging = run.mode === 'purge';
-  for (const id of ['bar', 'stats', 'results-title', 'results-wrap']) $(id).hidden = purging;
-  $('count').parentElement.hidden = purging;
-  $('purge-result').hidden = !purging;
-  if (purging) { renderPurge(run); applyPrefill(); return; }
   const s = C.summarize(run);
   const st = run.status;
   document.title = `${s.done}/${s.total} · LFS Object Deleter`;

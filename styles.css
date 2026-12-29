@@ -344,24 +344,3 @@ button.secondary {
     margin-bottom: 0.7rem;
   }
 }
-
-button.danger {
-  background: var(--danger);
-  white-space: nowrap;
-}
-
-.purge-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-
-.purge-panel h2 {
-  margin-bottom: 0.3rem;
-}
-
-.purge-panel p.muted {
-  margin: 0;
-}

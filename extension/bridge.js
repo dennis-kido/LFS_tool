@@ -1,6 +1,5 @@
-// Runs only on the LFS tool website. On a real click it passes object IDs to the
-// extension for prefilling, or asks it to open the purge window. Nothing sent
-// from here can start a run.
+// Runs only on the LFS tool website. Passes object IDs to the extension for
+// prefilling, and only while the user is clicking the handoff button.
 (function () {
   'use strict';
   if (globalThis.lfsBridge) return;
@@ -11,7 +10,7 @@
 
   // Capture runs before the page's own handler, which must hand over synchronously.
   window.addEventListener('click', (e) => {
-    const button = e.isTrusted && e.target instanceof Element ? e.target.closest('button#use-deleter, button#open-purge') : null;
+    const button = e.isTrusted && e.target instanceof Element ? e.target.closest('button#use-deleter') : null;
     if (!button) return;
     armed = button.id;
     setTimeout(() => { armed = ''; }, 0);
@@ -42,9 +41,7 @@
 
   const mark = Math.random().toString(36).slice(2);
   bridge('lfs-deleter:handoff', 'use-deleter', 'lfs-deleter:result', (text) => ({ type: 'handoff', text }));
-  bridge('lfs-deleter:open-purge', 'open-purge', 'lfs-deleter:purge-result', () => ({ type: 'openPurge' }));
 
   root.setAttribute('data-lfs-deleter', 'ready');
-  root.setAttribute('data-lfs-deleter-purge', 'window');
   root.setAttribute('data-lfs-deleter-bridge', mark);
 })();
