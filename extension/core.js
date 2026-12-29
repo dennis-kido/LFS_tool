@@ -59,9 +59,7 @@
     timing: {
       delayBetweenObjectsMs: 1500,
       delayBetweenActionsMs: 500,
-      settleMs: 400,
       pageTimeoutMs: 20000,
-      deleteTimeoutMs: 10000,
       retryDelayMs: 5000,
     },
     limits: {
@@ -74,13 +72,14 @@
   const RANGES = {
     delayBetweenObjectsMs: [500, 20000],
     delayBetweenActionsMs: [200, 10000],
-    settleMs: [100, 5000],
     pageTimeoutMs: [3000, 60000],
-    deleteTimeoutMs: [2000, 60000],
     retryDelayMs: [1000, 25000],
     maxConsecutiveErrors: [1, 10],
     verifyAttempts: [1, 5],
   };
+
+  // Settings from version 1.0 that may still be saved.
+  const RETIRED = ['timing.settleMs', 'timing.deleteTimeoutMs'];
 
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const norm = (s) => String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
@@ -199,6 +198,7 @@
       if (!value || typeof value !== 'object' || Array.isArray(value)) { errors.push(`${group} must be an object.`); continue; }
       for (const [key, v] of Object.entries(value)) {
         const name = `${group}.${key}`;
+        if (RETIRED.includes(name)) continue;
         if (!Object.prototype.hasOwnProperty.call(cfg[group], key)) { errors.push(`Unknown setting "${name}".`); continue; }
         const def = cfg[group][key];
         if (typeof def === 'number') {

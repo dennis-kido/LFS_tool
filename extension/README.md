@@ -24,15 +24,17 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
 
 ## What it does for each ID
 
-- Fills in the "Object ID" search box and clicks **Search**.
-- **Available**: clicks the **Delete** button in that object's row, searches the ID again, and counts it as deleted only when the state is **Archived**.
+Requests run in the background from one inactive stafftools tab, which is closed when the run ends. Progress is shown on the extension's screen.
+
+- Sends the same GET request as the "Object ID" search form.
+- **Available**: submits the **Delete** form in that object's row, with its CSRF token, searches the ID again, and counts it as deleted only when the state is **Archived**.
 - **Archived**: skips it as already deleted.
 - A recognised "not found" message: records it as not found.
 - Anything else stops the run.
 
-It also stops on login redirects, pages outside the expected repository, a closed tab, and three errors in a row. Delete is never clicked twice automatically. If a run stops after Delete was clicked, **Resume** searches that ID again first.
+It also stops on login redirects, security challenges, pages outside the expected repository, a closed tab, and three errors in a row. Delete is never submitted twice automatically. If a run stops after Delete was submitted, **Resume** searches that ID again first.
 
-The extension never clicks Purge, Restore, Disable, Rebuild or Default. It accepts one confirmation prompt or dialog per deletion, and refuses prompts that mention those actions, bulk deletion or another ID, or that ask for typed input.
+The extension never uses Purge, Restore, Disable, Rebuild or Default. It accepts one confirmation prompt or dialog per deletion, and refuses prompts that mention those actions, bulk deletion or another ID, or that ask for typed input.
 
 ## Settings
 
@@ -40,7 +42,7 @@ The extension never clicks Purge, Restore, Disable, Rebuild or Default. It accep
 
 ## Permissions
 
-`storage` (run progress and settings, kept locally), `scripting`, and access to `https://admin.github.com` only. The extension makes no network requests of its own, handles no credentials, and cannot be controlled by websites.
+`storage` (run progress and settings, kept locally), `scripting`, and access to `https://admin.github.com` only. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials and cannot be controlled by websites.
 
 ## Tests
 

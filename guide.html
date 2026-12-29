@@ -122,9 +122,10 @@
 
         <h3>During a run</h3>
         <p>
-          The extension works in a separate stafftools tab. Leave that tab
-          alone while the run is active. <strong>View stafftools tab</strong>
-          shows it.
+          The work happens in the background and all progress appears on the
+          extension's screen. The extension opens one inactive stafftools tab
+          to send its requests with your session, and closes that tab when the
+          run ends. Leave that tab open and untouched until then.
         </p>
         <ul>
           <li><strong>Pause</strong> waits until the current object is finished. <strong>Resume</strong> carries on.</li>
@@ -138,7 +139,7 @@
         <h3>Results</h3>
         <dl class="glossary">
           <dt>Deleted</dt>
-          <dd>The extension clicked Delete, searched again and saw the object as Archived.</dd>
+          <dd>The extension submitted Delete, searched again and saw the object as Archived.</dd>
           <dt>Found (dry run)</dt>
           <dd>The object is Available and would be deleted.</dd>
           <dt>Already deleted</dt>
@@ -146,21 +147,21 @@
           <dt>Not found</dt>
           <dd>The search reported that the object does not exist.</dd>
           <dt>Error</dt>
-          <dd>The run stopped on this object before clicking Delete.</dd>
+          <dd>The run stopped on this object before submitting Delete.</dd>
           <dt>Unverified</dt>
-          <dd>Delete may have been clicked, but the result was not confirmed. Check this object in stafftools.</dd>
+          <dd>Delete may have been submitted, but the result was not confirmed. Check this object in stafftools.</dd>
         </dl>
         <p>
-          The extension only clicks Delete for an Available object whose ID
-          matches exactly. It never clicks Purge, Restore, Disable, Rebuild or Default.
+          The extension only submits Delete for an Available object whose ID
+          matches exactly. It never uses Purge, Restore, Disable, Rebuild or Default.
         </p>
       </section>
 
       <section id="troubleshoot" class="panel">
         <h2>If a run stops</h2>
-        <p>Read the message at the top of the run and look at the stafftools tab.</p>
+        <p>Read the message at the top of the run. To check an object yourself, open stafftools in another tab.</p>
         <ul>
-          <li><strong>Login redirect or access denied:</strong> sign in to stafftools again, then click <strong>Resume</strong>.</li>
+          <li><strong>Login redirect, access denied or security check:</strong> open stafftools, sign in or complete the check yourself, then click <strong>Resume</strong>.</li>
           <li><strong>Unexpected page:</strong> check the organisation and repository names and that you can open the page yourself.</li>
           <li><strong>Repeated errors:</strong> stafftools may be slow or limiting requests. Wait a while, then resume.</li>
           <li>
@@ -172,7 +173,7 @@
           <li>
             <strong>Unverified deletion:</strong> resuming searches that ID
             again. If it is Archived it counts as deleted. If it is still
-            Available, the extension clicks Delete again.
+            Available, the extension submits Delete again.
           </li>
         </ul>
       </section>

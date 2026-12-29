@@ -58,6 +58,7 @@ test('confirmation screening', () => {
 
 test('config validation keeps safety limits', () => {
   assert.ok(C.mergeConfig(C.DEFAULT_CONFIG).ok);
+  assert.deepEqual(C.mergeConfig({ timing: { settleMs: 400, deleteTimeoutMs: 10000 } }).config, C.DEFAULT_CONFIG);
   assert.equal(C.mergeConfig({ selectors: { objectRow: 'tr' } }).config.selectors.objectRow, 'tr');
   for (const bad of [[], { origin: 'x' }, { timing: { delayBetweenObjectsMs: 0 } }, { text: { deleteButton: 'Purge' } }, { text: { confirmButtons: ['Restore'] } }, { text: { searchButton: 'Delete' } }, { text: { notFound: ['no'] } }, { selectors: { searchInput: '' } }]) {
     assert.equal(C.mergeConfig(bad).ok, false, JSON.stringify(bad));
@@ -92,6 +93,12 @@ test('manifest is minimal and closed to websites', () => {
   assert.deepEqual(m.host_permissions, ['https://admin.github.com/*']);
   for (const k of ['externally_connectable', 'web_accessible_resources', 'content_scripts', 'optional_permissions']) assert.equal(m[k], undefined);
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
-    assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /\bfetch\(|XMLHttpRequest|WebSocket|document\.cookie|innerHTML/, f);
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotMatch(src, /XMLHttpRequest|WebSocket|document\.cookie|innerHTML|window\.open/, f);
+    if (f === 'page.js') {
+      // Requests only ever go to the page's own origin, and nothing is clicked.
+      assert.doesNotMatch(src, /\.click\(|\.submit\(|requestSubmit|credentials: 'include'/, f);
+    } else assert.doesNotMatch(src, /\bfetch\(/, f);
   }
+  assert.equal((fs.readFileSync(path.join(dir, 'background.js'), 'utf8').match(/tabs\.create/g) || []).length, 2);
 });
