@@ -1,0 +1,153 @@
+(function () {
+  "use strict";
+
+  var dropzone = document.getElementById("dropzone");
+  var fileInput = document.getElementById("file-input");
+  var fileName = document.getElementById("file-name");
+  var status = document.getElementById("status");
+  var results = document.getElementById("results");
+  var detectedFormat = document.getElementById("detected-format");
+  var objectCount = document.getElementById("object-count");
+  var objectList = document.getElementById("object-list");
+  var objectEmpty = document.getElementById("object-empty");
+  var downloadObjects = document.getElementById("download-objects");
+  var downloadConverted = document.getElementById("download-converted");
+
+  var current = null;
+
+  function showStatus(message, kind) {
+    status.hidden = false;
+    status.className = "panel status " + (kind || "");
+    status.textContent = message;
+  }
+
+  function hideResults() {
+    results.hidden = true;
+    current = null;
+  }
+
+  function downloadText(filename, text) {
+    var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function renderResult(result) {
+    current = result;
+    detectedFormat.textContent = result.detectedFormat.toUpperCase();
+    objectCount.textContent = String(result.objectCount);
+    objectList.textContent = "";
+    result.objects.forEach(function (oid) {
+      var item = document.createElement("li");
+      item.textContent = oid;
+      objectList.appendChild(item);
+    });
+    objectEmpty.hidden = result.objectCount !== 0;
+    objectList.hidden = result.objectCount === 0;
+    results.hidden = false;
+
+    if (result.empty) {
+      showStatus("This file is empty. No Git LFS objects were found.", "ok");
+    } else if (result.objectCount === 0) {
+      showStatus("No Git LFS objects were found in this file.", "ok");
+    } else {
+      showStatus(
+        "Found " +
+          result.objectCount +
+          " unique Git LFS object" +
+          (result.objectCount === 1 ? "" : "s") +
+          ".",
+        "ok"
+      );
+    }
+  }
+
+  function readFile(file) {
+    fileName.hidden = false;
+    fileName.textContent = file.name + " (" + file.size + " bytes)";
+    hideResults();
+    showStatus("Reading " + file.name + "…", "");
+
+    if (typeof file.arrayBuffer !== "function") {
+      showStatus("This file could not be read.", "error");
+      return;
+    }
+
+    file
+      .arrayBuffer()
+      .then(function (buffer) {
+        try {
+          var result = window.LfsTool.processCustomerBytes(file.name, new Uint8Array(buffer));
+          renderResult(result);
+        } catch (err) {
+          hideResults();
+          showStatus(
+            "This file could not be processed: " + (err && err.message ? err.message : "unreadable input") + ".",
+            "error"
+          );
+        }
+      })
+      .catch(function () {
+        hideResults();
+        showStatus("This file could not be read. Try another CSV, JSON, or TXT document.", "error");
+      });
+  }
+
+  function onFiles(files) {
+    if (!files || !files.length) {
+      showStatus("No file was selected.", "error");
+      return;
+    }
+    readFile(files[0]);
+  }
+
+  fileInput.addEventListener("change", function () {
+    onFiles(fileInput.files);
+  });
+
+  dropzone.addEventListener("click", function (event) {
+    if (event.target.closest(".file-label") || event.target === fileInput) return;
+    fileInput.click();
+  });
+
+  dropzone.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  ["dragenter", "dragover"].forEach(function (name) {
+    dropzone.addEventListener(name, function (event) {
+      event.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+  });
+
+  ["dragleave", "drop"].forEach(function (name) {
+    dropzone.addEventListener(name, function (event) {
+      event.preventDefault();
+      dropzone.classList.remove("dragover");
+    });
+  });
+
+  dropzone.addEventListener("drop", function (event) {
+    onFiles(event.dataTransfer && event.dataTransfer.files);
+  });
+
+  downloadObjects.addEventListener("click", function () {
+    if (!current) return;
+    downloadText(current.stem + ".lfs-objects.txt", current.objectsText);
+  });
+
+  downloadConverted.addEventListener("click", function () {
+    if (!current) return;
+    downloadText(current.stem + ".converted.txt", current.convertedText);
+  });
+})();

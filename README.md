@@ -79,6 +79,40 @@ Sample customer files live in `samples/`.
 python3 -m unittest discover -s tests -v
 ```
 
+## Browser page
+
+The same detection, conversion, and extraction also run in the browser. Uploaded files stay on the local machine; the page does not send them to a server.
+
+Open the static site locally from the repository root:
+
+```bash
+python3 -m http.server -d docs 8080
+```
+
+Then visit http://127.0.0.1:8080/. Choose or drop a customer file to see the detected format, object count, and object list. Download `*.lfs-objects.txt` for the unique SHA-256 IDs, and `*.converted.txt` for the converted document.
+
+The intended GitHub Pages URL is:
+
+https://v-denniskamaa.github.io/LFS_tool/
+
+Pushes to `main` run `.github/workflows/pages.yml`, which tests the CLI and browser extractor, then deploys the `docs/` site.
+
+GitHub Pages is not enabled on this repository yet. The owner needs to turn it on:
+
+1. Open **Settings → Pages**.
+2. Set **Source** to **GitHub Actions**.
+3. If the repository stays private, confirm the GitHub plan allows Pages for private repositories. Otherwise make the repository public, or the Pages URL will keep returning 404.
+4. After the workflow on `main` succeeds, the site is served at the URL above.
+
+## Browser and CLI match check
+
+```bash
+python3 -m unittest discover -s tests -v
+node tests/match_cli.js
+```
+
+`tests/match_cli.js` runs the Python CLI on the sample files and checks that the browser extractor writes the same format, converted TXT, and object listing.
+
 ## Out of scope
 
 This tool only identifies objects. It does not delete Git LFS data, rewrite history, or call deletion APIs.
