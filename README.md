@@ -4,6 +4,8 @@ This tool was made to help identify unique LFS objects for LFS selective deletio
 
 It accepts CSV, JSON, or TXT and writes unique 64-character SHA-256 object IDs, one per line.
 
+NDJSON is accepted as JSON (`.json`, `.ndjson`, or `.jsonl`). Any other file type is rejected.
+
 Live page: https://dennis-kido.github.io/LFS_tool/
 
 CLI:

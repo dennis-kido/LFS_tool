@@ -14,6 +14,7 @@
   var downloadConverted = document.getElementById("download-converted");
 
   var current = null;
+  var latestRead = 0;
 
   function showStatus(message, kind) {
     status.hidden = false;
@@ -24,6 +25,10 @@
   function hideResults() {
     results.hidden = true;
     current = null;
+    detectedFormat.textContent = "";
+    objectCount.textContent = "";
+    objectList.textContent = "";
+    objectEmpty.hidden = true;
   }
 
   function downloadText(filename, text) {
@@ -69,6 +74,8 @@
   }
 
   function readFile(file) {
+    latestRead += 1;
+    var readId = latestRead;
     fileName.hidden = false;
     fileName.textContent = file.name + " (" + file.size + " bytes)";
     hideResults();
@@ -82,11 +89,16 @@
     file
       .arrayBuffer()
       .then(function (buffer) {
+        if (readId !== latestRead) return;
         try {
           var result = window.LfsTool.processCustomerBytes(file.name, new Uint8Array(buffer));
           renderResult(result);
         } catch (err) {
           hideResults();
+          if (err && err.unsupported) {
+            showStatus(err.message, "error");
+            return;
+          }
           showStatus(
             "This file could not be processed: " + (err && err.message ? err.message : "unreadable input") + ".",
             "error"
@@ -94,6 +106,7 @@
         }
       })
       .catch(function () {
+        if (readId !== latestRead) return;
         hideResults();
         showStatus("This file could not be read. Try another CSV, JSON, or TXT document.", "error");
       });
@@ -109,6 +122,8 @@
 
   fileInput.addEventListener("change", function () {
     onFiles(fileInput.files);
+    // Let the same file be chosen again after another file was dropped.
+    fileInput.value = "";
   });
 
   dropzone.addEventListener("click", function (event) {

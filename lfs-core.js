@@ -75,15 +75,157 @@
     return lines;
   }
 
+  // .ndjson and .jsonl are accepted as JSON variants.
+  var SUPPORTED_SUFFIXES = [".csv", ".json", ".ndjson", ".jsonl", ".txt"];
+  var UNSUPPORTED_MESSAGE = "Unsupported file. Please upload a CSV, JSON, or TXT file.";
+
+  // Leading bytes of common binary formats, one character per byte.
+  var BINARY_SIGNATURES = [
+    "%PDF-",
+    "\x89PNG\r\n\x1a\n",
+    "\xff\xd8\xff", // JPEG
+    "GIF87a",
+    "GIF89a",
+    "II*\x00", // TIFF
+    "MM\x00*",
+    "PK\x03\x04", // ZIP, DOCX, XLSX, PPTX, ODF
+    "PK\x05\x06",
+    "PK\x07\x08",
+    "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", // DOC, XLS, PPT
+    "\x1f\x8b\x08", // gzip
+    "7z\xbc\xaf\x27\x1c",
+    "Rar!\x1a\x07",
+    "\xfd7zXZ\x00",
+    "\x28\xb5\x2f\xfd", // zstd
+    "\x7fELF",
+    "\x1a\x45\xdf\xa3", // Matroska / WebM
+    "SQLite format 3\x00",
+    "!<arch>\n",
+  ];
+
+  var CONTROL_RE = /[\x01-\x08\x0e-\x1a\x1c-\x1f\x7f]/g;
+  var PDF_START_RE = /^%PDF-[0-9]\.[0-9]/;
+  var PDF_RE = /%PDF-[0-9]\.[0-9]/;
+  var DOCUMENT_RE = /^(?:\{\\rtf|%!PS-)/;
+  var MARKUP_RE = /^(?:<\?xml[ \t\r\n]|<!doctype[ \t\r\n]+(?:html|svg)|<(?:html|svg)(?:[ \t\r\n>/]|$))/;
+  var LEADING = " \t\r\n\x0b\x0c\ufeff";
+
+  function unsupportedError() {
+    var err = new Error(UNSUPPORTED_MESSAGE);
+    err.name = "UnsupportedFileError";
+    err.unsupported = true;
+    return err;
+  }
+
+  function asciiLower(text) {
+    return text.replace(/[A-Z]/g, function (ch) {
+      return ch.toLowerCase();
+    });
+  }
+
   function suffixOf(filename) {
     var base = String(filename || "").split(/[/\\]/).pop();
     var dot = base.lastIndexOf(".");
     if (dot <= 0) return "";
-    return base.slice(dot).toLowerCase();
+    return asciiLower(base.slice(dot));
+  }
+
+  function checkExtension(filename) {
+    var suffix = suffixOf(filename);
+    if (SUPPORTED_SUFFIXES.indexOf(suffix) === -1) throw unsupportedError();
+    return suffix;
+  }
+
+  function startsWithBytes(view, signature) {
+    if (view.length < signature.length) return false;
+    for (var i = 0; i < signature.length; i += 1) {
+      if (view[i] !== signature.charCodeAt(i)) return false;
+    }
+    return true;
+  }
+
+  function decodeUtf16(view, littleEndian) {
+    try {
+      return new TextDecoder(littleEndian ? "utf-16le" : "utf-16be", {
+        fatal: true,
+        ignoreBOM: true,
+      }).decode(view);
+    } catch (err) {
+      throw unsupportedError();
+    }
+  }
+
+  function decodeUtf32(view, littleEndian) {
+    if (view.length % 4) throw unsupportedError();
+    var data = new DataView(view.buffer, view.byteOffset, view.byteLength);
+    var chars = [];
+    for (var i = 0; i < view.length; i += 4) {
+      var cp = data.getUint32(i, littleEndian);
+      if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) throw unsupportedError();
+      chars.push(String.fromCodePoint(cp));
+    }
+    return chars.join("");
+  }
+
+  // Recognize UTF-16 without a BOM from the zero bytes beside ASCII.
+  function guessUtf16(view) {
+    if (view.length < 4 || view.length % 2) return "";
+    var pairs = Math.min(view.length, 4096) / 2;
+    var evenZeros = 0;
+    var oddZeros = 0;
+    for (var i = 0; i < pairs * 2; i += 2) {
+      if (view[i] === 0) evenZeros += 1;
+      if (view[i + 1] === 0) oddZeros += 1;
+    }
+    if (oddZeros * 10 >= pairs * 3 && evenZeros * 20 <= pairs) return "le";
+    if (evenZeros * 10 >= pairs * 3 && oddZeros * 20 <= pairs) return "be";
+    return "";
+  }
+
+  function lstripLeading(text) {
+    var i = 0;
+    while (i < text.length && LEADING.indexOf(text.charAt(i)) !== -1) i += 1;
+    return text.slice(i);
+  }
+
+  function checkContent(text) {
+    if (text.indexOf("\x00") !== -1) throw unsupportedError();
+    var controls = text.match(CONTROL_RE);
+    if (controls) {
+      var pairs = text.match(/[\ud800-\udbff][\udc00-\udfff]/g);
+      var length = text.length - (pairs ? pairs.length : 0);
+      if (controls.length * 100 > length) throw unsupportedError();
+    }
+
+    var body = lstripLeading(text);
+    var head = body.slice(0, 1024);
+    if (PDF_START_RE.test(head) || DOCUMENT_RE.test(head)) throw unsupportedError();
+    // PDF readers accept a header anywhere in the first 1024 bytes.
+    if (PDF_RE.test(head) && text.slice(-1024).indexOf("%%EOF") !== -1) throw unsupportedError();
+
+    var markup = asciiLower(head);
+    while (markup.slice(0, 4) === "<!--") {
+      var end = markup.indexOf("-->", 4);
+      if (end === -1) break;
+      markup = lstripLeading(markup.slice(end + 3));
+    }
+    if (MARKUP_RE.test(markup)) throw unsupportedError();
   }
 
   function decodeCustomerBytes(bytes) {
     var view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    for (var s = 0; s < BINARY_SIGNATURES.length; s += 1) {
+      if (startsWithBytes(view, BINARY_SIGNATURES[s])) throw unsupportedError();
+    }
+
+    // UTF-32 comes first because its little-endian BOM begins like UTF-16's.
+    if (startsWithBytes(view, "\xff\xfe\x00\x00")) return decodeUtf32(view.subarray(4), true);
+    if (startsWithBytes(view, "\x00\x00\xfe\xff")) return decodeUtf32(view.subarray(4), false);
+    if (startsWithBytes(view, "\xff\xfe")) return decodeUtf16(view.subarray(2), true);
+    if (startsWithBytes(view, "\xfe\xff")) return decodeUtf16(view.subarray(2), false);
+    var guessed = guessUtf16(view);
+    if (guessed) return decodeUtf16(view, guessed === "le");
+
     try {
       var decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(view);
       if (decoded.charCodeAt(0) === 0xfeff) decoded = decoded.slice(1);
@@ -759,7 +901,8 @@
   }
 
   function detectFormat(filename, text) {
-    var suffix = suffixOf(filename);
+    var suffix = checkExtension(filename);
+    checkContent(text);
     var stripped = pyStrip(lstripBom(text));
     if (looksLikeJson(stripped)) return "json";
     if (suffix === ".csv" || looksLikeCsv(stripped)) return "csv";
@@ -913,11 +1056,13 @@
   }
 
   function processCustomerBytes(filename, bytes) {
+    checkExtension(filename);
     var text = decodeCustomerBytes(bytes);
     return processCustomerText(filename, text);
   }
 
   var api = {
+    UNSUPPORTED_MESSAGE: UNSUPPORTED_MESSAGE,
     decodeCustomerBytes: decodeCustomerBytes,
     detectFormat: detectFormat,
     convertToTxt: convertToTxt,
