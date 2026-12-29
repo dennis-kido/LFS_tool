@@ -29,11 +29,9 @@ const ready = (async () => {
   const { run: stored, queue: savedQueue } = await chrome.storage.local.get(['run', 'queue']);
   queue = savedQueue || null;
   if (!stored) return;
+  // Results left by the removed Purge all feature (1.7 to 1.9).
+  if (stored.mode === 'purge') { await chrome.storage.local.remove('run'); return; }
   run = stored;
-  if (run.status === 'running' && run.mode === 'purge') {
-    run.tabId = null;
-    return endPurge(run.purge && run.purge.sent ? 'unknown' : 'not_sent', 'The browser or extension restarted.');
-  }
   if (run.status === 'running') {
     run.status = 'paused';
     run.message = 'The run was interrupted (browser or extension restarted). Resume to continue.';
@@ -76,19 +74,12 @@ function enqueue(fn, reply) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg && (msg.type === 'handoff' || msg.type === 'openPurge')) {
+  if (msg && msg.type === 'handoff') {
     if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.origin !== C.SITE_ORIGIN) return false;
-    return enqueue(() => (msg.type === 'handoff' ? handoff(msg.text) : openPurge()), reply);
+    return enqueue(() => handoff(msg.text), reply);
   }
-  // Only this extension's own pages may command the worker.
-  if (sender.id !== chrome.runtime.id || !sender.url) return false;
-  const from = sender.url.split(/[?#]/)[0];
-  // A purge can be started only from the dedicated purge window, and that window can do nothing else.
-  if (from === chrome.runtime.getURL('purge.html')) {
-    if (!msg || msg.type !== 'purge' || !sender.tab || sender.frameId !== 0) return false;
-    return enqueue(() => startPurge(msg, sender.tab.id), reply);
-  }
-  if (from !== chrome.runtime.getURL('app.html')) return false;
+  // Only this extension's own control page may command the worker.
+  if (sender.id !== chrome.runtime.id || !sender.url || sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL('app.html')) return false;
   return enqueue(() => command(msg || {}), reply);
 });
 
@@ -112,14 +103,12 @@ async function command(msg) {
       await chrome.storage.local.remove('queue');
       return { ok: true };
     case 'pause':
-      if (run && run.mode === 'purge') return { ok: false, error: 'A purge cannot be paused.' };
       if (!loopActive) return { ok: false, error: 'No run is active.' };
       if (!request) request = 'pause';
       run.message = 'Pausing after the current step…';
       await save();
       return { ok: true };
     case 'stop':
-      if (run && run.mode === 'purge') return { ok: false, error: 'A purge cannot be stopped once confirmed.' };
       if (!run || !['running', 'paused', 'halted'].includes(run.status)) return { ok: false, error: 'No run to stop.' };
       if (loopActive) {
         request = 'stop';
@@ -130,7 +119,6 @@ async function command(msg) {
       }
       return { ok: true };
     case 'resume': {
-      if (run && run.mode === 'purge') return { ok: false, error: 'A purge is never repeated.' };
       if (loopActive || !run || !['paused', 'halted'].includes(run.status)) return { ok: false, error: 'No run to resume.' };
       const cfg = await loadConfig();
       run.config = cfg;
@@ -333,8 +321,6 @@ async function awaitHost() {
   throw new Halt('Timed out opening the background stafftools tab.');
 }
 
-const createTab = () => chrome.tabs.create({ url: C.pageUrl(run.org, run.repo), active: false });
-
 async function openTab() {
   const tab = await getTab();
   if (tab && C.checkUrl(tab.url, run.org, run.repo).ok) {
@@ -343,7 +329,7 @@ async function openTab() {
     await chrome.tabs.update(tab.id, { url: C.pageUrl(run.org, run.repo) });
     await awaitHost();
   } else {
-    const created = await createTab();
+    const created = await chrome.tabs.create({ url: C.pageUrl(run.org, run.repo), active: false });
     run.tabId = created.id;
     await save();
     try { await chrome.tabs.update(created.id, { autoDiscardable: false }); } catch (e) { /* optional */ }
@@ -474,8 +460,6 @@ async function applyOne(id, obs) {
   throw e;
 }
 
-// ---------- Purge all: one attempt, no retries, no resume ----------
-
 // Tabs of the website that were open before install or update have no working bridge.
 chrome.runtime.onInstalled.addListener(async () => {
   try {
@@ -483,90 +467,3 @@ chrome.runtime.onInstalled.addListener(async () => {
     await Promise.all(tabs.filter((t) => !t.discarded).map((t) => chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['bridge.js'] }).catch(() => {})));
   } catch (e) { /* reloading the page still works */ }
 });
-
-// The website can only ask for this window to open. It supplies no input.
-async function openPurge() {
-  if (isActive()) return { ok: false, error: 'A run is already in progress in the LFS Object Deleter. Finish or stop it first.' };
-  if (C.remainingIds(run, queue).length) return { ok: false, error: 'Finish or discard the remaining objects in the LFS Object Deleter first.' };
-  const { purgeWindow } = await chrome.storage.session.get('purgeWindow');
-  if (purgeWindow) {
-    try {
-      await chrome.windows.update(purgeWindow.windowId, { focused: true });
-      return { ok: true };
-    } catch (e) { /* closed */ }
-  }
-  const win = await chrome.windows.create({ url: chrome.runtime.getURL('purge.html'), type: 'popup', width: 580, height: 560, focused: true });
-  await chrome.storage.session.set({ purgeWindow: { windowId: win.id, tabId: win.tabs[0].id } });
-  return { ok: true };
-}
-
-async function startPurge(msg, tabId) {
-  if (isActive()) return { ok: false, error: 'Another run is in progress.' };
-  if (C.remainingIds(run, queue).length) return { ok: false, error: 'Finish or discard the remaining objects first.' };
-  const repo = C.validateRepo(msg.org, msg.repo);
-  if (!repo.ok) return repo;
-  const name = `${repo.org}/${repo.repo}`;
-  const c = msg.confirm || {};
-  if (c.mode !== 'purge' || c.repo !== name || c.acknowledged !== C.PURGE.acknowledgements) return { ok: false, error: 'The purge was not confirmed for this repository.' };
-  const { purgeWindow } = await chrome.storage.session.get('purgeWindow');
-  if (!purgeWindow || purgeWindow.tabId !== tabId) return { ok: false, error: 'This window can no longer start a purge. Close it and click Purge all on the website again.' };
-  const config = await loadConfig();
-  await chrome.storage.session.remove('purgeWindow'); // each window works once
-  const startedAt = now();
-  queue = null;
-  run = {
-    org: repo.org, repo: repo.repo, mode: 'purge', confirmed: true,
-    ids: [], batch: null, index: 0, results: [], issue: null, inflight: null,
-    purge: { sent: false, outcome: '' },
-    status: 'running', step: 'Opening repository page', message: '', errors: 0,
-    tabId: null, config, startedAt, finishedAt: null, updatedAt: startedAt,
-  };
-  await chrome.storage.local.set({ run, queue });
-  loopActive = true;
-  request = null;
-  drivePurge()
-    .catch((e) => endPurge(run.purge.sent ? 'unknown' : 'not_sent', e instanceof Halt ? e.message : `Unexpected error: ${e && e.message}`))
-    .finally(() => { loopActive = false; request = null; });
-  return { ok: true, startedAt };
-}
-
-async function endPurge(outcome, reason) {
-  const why = reason ? ` ${reason.replace(/,? then resume\./, '.')}` : '';
-  const check = ' Check the repository in stafftools. The extension will not try again.';
-  run.purge.outcome = outcome;
-  run.message = {
-    not_sent: `Nothing was submitted.${why}`,
-    reported: `The purge request was submitted once and stafftools replied as shown below.${check}`,
-    error: `The purge request was submitted once and stafftools returned an error.${check}`,
-    unknown: `The purge request may have been submitted, but the outcome is unknown.${why}${check}`,
-  }[outcome];
-  run.status = 'completed';
-  run.step = '';
-  run.finishedAt = now();
-  await save();
-  await closeTab();
-  await save();
-}
-
-async function drivePurge() {
-  const created = await createTab();
-  run.tabId = created.id;
-  await save();
-  await awaitHost();
-  await step('Checking the Purge LFS objects control');
-  const seen = await call('purgeInspect', {});
-  if (seen.kind !== 'ready') return endPurge('not_sent', seen.reason || 'The page could not be checked.');
-  assertUrl(await requireTab());
-  // Record the attempt before sending, so it can never be sent a second time.
-  run.purge = { sent: true, outcome: '', target: seen.target };
-  await step('Submitting the purge request');
-  const res = await call('purgeSubmit', { doc: seen.doc });
-  if (res.sent === false) {
-    run.purge.sent = false;
-    return endPurge('not_sent', res.reason);
-  }
-  const { status, redirected, page, title, messages, errors, excerpt, challenge } = res;
-  Object.assign(run.purge, { status, redirected, page, title, messages, errors, excerpt, challenge });
-  const reason = res.reason || (challenge ? 'stafftools asked for a sign-in, sudo confirmation or security check.' : '');
-  return endPurge(C.purgeOutcome({ ...res, reason }), reason);
-}

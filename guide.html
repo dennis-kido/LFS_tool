@@ -23,7 +23,6 @@
           <a href="#install">Install the extension</a>
           <a href="#use">Use the extension</a>
           <a href="#restore">Restore objects</a>
-          <a href="#purge">Purge all objects</a>
           <a href="#troubleshoot">If a run stops</a>
         </nav>
       </header>
@@ -209,9 +208,8 @@
         <p>
           The extension only acts on an object whose ID matches exactly. It
           submits Delete for an Available object in a delete run and Restore
-          for an Archived object in a restore run. These runs never use Purge
-          LFS objects, which only the <a href="#purge">Purge all</a> flow can use.
-          No mode uses Restore LFS objects, Disable, Rebuild or Default.
+          for an Archived object in a restore run. It never uses Purge LFS
+          objects, Restore LFS objects, Disable, Rebuild or Default.
         </p>
       </section>
 
@@ -237,47 +235,6 @@
           in the background with the same progress, controls and CSV log as a
           delete run. The first time, try it on one or two objects.
         </p>
-      </section>
-
-      <section id="purge" class="panel">
-        <h2>5. Purge all objects</h2>
-        <p class="note">
-          This removes every LFS object from the repository's network,
-          including forks that share it. The extension can't undo a purge.
-        </p>
-        <ol>
-          <li>On the extraction page, click <strong>Purge all</strong>. You don't need to upload a file. A small extension window opens.</li>
-          <li>Paste the <strong>Repository link</strong> and check the <code>org/repo</code> shown below it.</li>
-          <li>Tick the three boxes about the requester's role, permanent deletion and forks.</li>
-          <li>Click <strong>Purge</strong>. The purge starts right away, with no further confirmation.</li>
-        </ol>
-        <p class="muted">
-          The prompt belongs to the extension, so the website can't fill it in
-          or start a purge. The result appears in the same window and is also
-          kept on the extension's main screen. Purge all needs extension
-          version 1.9.0 or later; see <a href="#install">Install the extension</a>.
-        </p>
-        <p>
-          The extension finds <strong>Purge LFS objects</strong> in the Danger
-          Zone of the stafftools page and checks that its dialog asks the
-          expected question. It submits the request at most once and never
-          retries. A purge can't be paused, stopped or resumed.
-        </p>
-        <p>
-          Afterwards it shows what stafftools returned: the HTTP status, the
-          page it reached and any message. Always check the repository in
-          stafftools yourself.
-        </p>
-        <dl class="glossary">
-          <dt>Not submitted</dt>
-          <dd>Nothing was sent. The page couldn't be opened, or the control, its dialog or its target was missing or unclear. The message gives the reason. Use stafftools directly if you still need to purge.</dd>
-          <dt>stafftools reported acceptance</dt>
-          <dd>stafftools returned a message indicating that it accepted the purge.</dd>
-          <dt>stafftools reported an error</dt>
-          <dd>The request was sent and stafftools returned an error.</dd>
-          <dt>Outcome unknown</dt>
-          <dd>The request may have been sent, but the reply doesn't show what happened. Check stafftools before trying again.</dd>
-        </dl>
       </section>
 
       <section id="troubleshoot" class="panel">

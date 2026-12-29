@@ -18,7 +18,7 @@ function createMock() {
   m.reset = (opts = {}) => {
     m.objects = new Map();
     m.opts = { confirm: 'none', missing: 'message', layout: 'list', ...opts };
-    m.log = []; m.forbidden = []; m.deletes = []; m.restores = []; m.purges = []; m.navigations = 0; m.failures = opts.failures || 0;
+    m.log = []; m.forbidden = []; m.deletes = []; m.restores = []; m.navigations = 0; m.failures = opts.failures || 0;
   };
   m.reset();
   m.add = (n, state = 'Available', behavior = '') => { const id = fakeId(n); m.objects.set(id, { state, behavior }); return id; };
@@ -64,25 +64,6 @@ function createMock() {
       <div class="actions">${control(id, o)}</div></li>`;
   }
 
-  // The Danger Zone purge control and its dialog. opts.purge picks a variant.
-  function purgeControl(fallback) {
-    const v = m.opts.purge;
-    if (!v) return fallback;
-    if (v === 'missing') return '';
-    if (v === 'direct') return fallback;
-    const to = { outside: '/stafftools/repositories/example-org/other/large_files/purge', unclear: `${BASE}/sync`, restore: `${BASE}/unarchive`, shared: `${BASE}/archive` }[v] || `${BASE}/purge`;
-    const title = v === 'badtitle' ? 'Remove repository' : 'Purge LFS objects';
-    const q = v === 'badquestion' ? 'Are you sure you want to remove this repository?' : 'Are you sure you want to remove all LFS objects from this repository’s network?';
-    const ok = '<button type="submit" class="btn btn-danger">Delete LFS objects</button>';
-    const form = `<form method="post" action="${to}"><input type="hidden" name="_method" value="delete">${v === 'nocsrf' ? '' : `<input type="hidden" name="authenticity_token" value="${CSRF}">`}${v === 'input' ? '<input name="reason">' : ''}${ok}${v === 'twook' ? ok : ''}</form>`;
-    const inner = `<h1>${title}</h1><button type="button" aria-label="Close">×</button><p>${q}</p><button type="button">Cancel</button>${form}`;
-    const trigger = '<button type="button" class="btn" data-show-dialog-id="purge-dlg">Purge LFS objects</button>';
-    if (v === 'details') return `<details><summary class="btn">Purge LFS objects</summary><details-dialog>${inner}</details-dialog></details>`;
-    if (v === 'unlinked') return `<button type="button" class="btn js-purge">Purge LFS objects</button><div class="modal" style="display:none">${inner}</div>`;
-    if (v === 'template') return `<button type="button" class="btn">Purge LFS objects</button><template><dialog>${inner}</dialog></template>`;
-    return `${trigger}${v === 'twotriggers' ? trigger : ''}<dialog id="purge-dlg">${inner}</dialog>`;
-  }
-
   function page(oid, flash) {
     const o = oid && m.objects.get(oid);
     let objects = '';
@@ -108,7 +89,7 @@ ${flash ? `<div class="flash ${flash.cls || ''}">${flash.text}</div>` : ''}
 <div class="Box"><h2>Git LFS</h2>
 <form method="get" action="${BASE}"><label>Search <input type="text" name="oid" placeholder="Object ID" value="${oid || ''}"></label><button type="submit" class="btn">Search</button></form>
 ${danger('disable', 'Disable')}${danger('rebuild', 'Rebuild')}${danger('default', 'Default')}</div>
-${m.opts.purge === 'outsidezone' ? purgeControl('') : ''}<div class="Box"><h3>Danger Zone</h3>${m.opts.purge === 'outsidezone' ? '' : purgeControl(danger('purge', 'Purge LFS objects'))}${danger('unarchive', 'Restore LFS objects')}</div>
+<div class="Box"><h3>Danger Zone</h3>${m.opts.purgeDialog ? `<button type="button" data-show-dialog-id="pd">Purge LFS objects</button><dialog id="pd"><form method="post" action="${BASE}/archive"><input type="hidden" name="_method" value="delete"><input type="hidden" name="authenticity_token" value="${CSRF}"><button>Delete LFS objects</button></form></dialog>` : danger('purge', 'Purge LFS objects')}${danger('unarchive', 'Restore LFS objects')}</div>
 ${objects}<div class="decoy"><input placeholder="Object ID"></div></main>
 <script>
 document.addEventListener('submit', e => { const c = e.target.getAttribute('data-confirm'); if (c && !window.confirm(c)) e.preventDefault(); });
@@ -130,16 +111,6 @@ document.addEventListener('click', e => { const b = e.target.closest('button,sum
       if (u.pathname === '/login') return send(200, '<title>Sign in</title><form><input type="password"></form>');
       if (m.opts.redirect && u.pathname !== m.opts.redirect && (m.opts.redirectAfter == null || m.log.length > m.opts.redirectAfter)) return send(302, '', { location: m.opts.redirect });
       if (req.method === 'POST') {
-        if (m.opts.purge && u.pathname === `${BASE}/purge`) {
-          const params = new URLSearchParams(body);
-          m.purges.push({ csrf: params.get('authenticity_token') === CSRF, method: params.get('_method') });
-          const after = m.opts.after || 'flash';
-          if (after === '500') return send(500, '<title>Server error</title><h1>Something broke</h1>');
-          if (after === 'hang') return;
-          if (after === 'login') return send(302, '', { location: '/login' });
-          if (after === 'elsewhere') return send(302, '', { location: '/stafftools/dashboard' });
-          return send(302, '', { location: `${BASE}?f=p-${after}` });
-        }
         const back = u.pathname.match(new RegExp(`^${BASE}/([0-9a-f]{64})/restore$`));
         if (back) {
           if (new URLSearchParams(body).get('authenticity_token') !== CSRF) return send(422, '<title>Invalid</title>');
@@ -172,8 +143,6 @@ document.addEventListener('click', e => { const b = e.target.closest('button,sum
       if (oid && m.opts.searchRedirect) return send(302, '', { location: m.opts.searchRedirect });
       if (oid && m.failures > 0) { m.failures--; return send(503, '<title>Unavailable</title>Service unavailable'); }
       const f = u.searchParams.get('f');
-      if (f === 'p-flash') return send(200, page(null, { text: 'Purge of LFS objects has been queued.' }));
-      if (f === 'p-error') return send(200, page(null, { cls: 'flash-error', text: 'Could not purge LFS objects.' }));
       const flash = f === 'ok' ? { text: 'File was archived successfully.' } : f === 'err' ? { cls: 'flash-error', text: 'Something went wrong.' } : null;
       send(200, page(oid, flash));
     });
