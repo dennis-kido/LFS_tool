@@ -38,15 +38,21 @@ const mode = () => document.querySelector('input[name="mode"]:checked').value;
 function validate() {
   const text = $('ids').value;
   const parsed = C.parseIds(text);
-  const repo = C.validateRepo($('org').value, $('repo').value);
+  const repo = C.parseRepoLink($('repolink').value);
   const info = $('idinfo');
   info.classList.toggle('bad', !!text.trim() && !parsed.ok);
   info.textContent = !text.trim() ? '' : parsed.ok
     ? `${plural(parsed.ids.length, 'object ID')}${parsed.duplicates ? ` (${plural(parsed.duplicates, 'duplicate')} ignored)` : ''}`
     : parsed.error;
-  const repoBad = !repo.ok && !!$('org').value.trim() && !!$('repo').value.trim();
-  $('repoinfo').hidden = !repoBad;
-  $('repoinfo').textContent = repoBad ? repo.error : '';
+  const repoinfo = $('repoinfo');
+  if (repo.ok) {
+    repoinfo.className = '';
+    repoinfo.replaceChildren('Repository: ', el('strong', `${repo.org}/${repo.repo}`));
+  } else {
+    const typed = !!$('repolink').value.trim();
+    repoinfo.className = typed ? 'bad' : 'muted';
+    repoinfo.textContent = typed ? repo.error : 'Paste a GitHub or stafftools link, or type org/repo.';
+  }
   const plan = parsed.ok ? batchPlan(parsed.ids.length, mode()) : '';
   $('batchinfo').textContent = plan;
   $('batchinfo').hidden = !plan;
@@ -57,7 +63,7 @@ function validate() {
   return { parsed, repo, text };
 }
 
-['org', 'repo', 'ids'].forEach((id) => $(id).addEventListener('input', validate));
+['repolink', 'ids'].forEach((id) => $(id).addEventListener('input', validate));
 document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', validate));
 
 $('upload').addEventListener('click', () => $('file').click());
@@ -212,15 +218,14 @@ function applyPrefill() {
   }
   if ($('confirm').open) $('confirm').close('cancel');
   showError('');
-  $('org').value = '';
-  $('repo').value = '';
+  $('repolink').value = '';
   $('ids').value = prefill.text;
   document.querySelector('input[name="mode"][value="dry"]').checked = true;
-  $('handoff').textContent = `Filled in ${n} from the website. Enter the organisation and repository to continue.`;
+  $('handoff').textContent = `Filled in ${n} from the website. Paste the repository link to continue.`;
   prefill = null;
   chrome.storage.session.remove('prefill');
   validate();
-  $('org').focus();
+  $('repolink').focus();
 }
 
 function render(run) {

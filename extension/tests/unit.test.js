@@ -31,6 +31,28 @@ test('remainingIds', () => {
   assert.deepEqual(C.remainingIds(null, null), []);
 });
 
+test('parseRepoLink', () => {
+  for (const ok of [
+    'example-org/my.repo_1', '  example-org/my.repo_1/ ', 'example-org/my.repo_1.git',
+    'https://github.com/example-org/my.repo_1', 'http://www.GitHub.com/example-org/my.repo_1/', 'github.com/example-org/my.repo_1',
+    'https://github.com/example-org/my.repo_1.git', 'https://github.com/example-org/my.repo_1/tree/main/src?x=1#top',
+    'https://github.com/example-org/my.repo_1?tab=readme', 'git@github.com:example-org/my.repo_1.git', 'ssh://git@github.com/example-org/my.repo_1.git',
+    'https://admin.github.com/stafftools/repositories/example-org/my.repo_1', 'https://admin.github.com/stafftools/repositories/example-org/my.repo_1/large_files?oid=abc',
+  ]) assert.deepEqual({ ...C.parseRepoLink(ok) }, { ok: true, org: 'example-org', repo: 'my.repo_1' }, ok);
+  for (const bad of [
+    '', 'example-org', 'o/r/extra', 'o/.git', 'o r/x', 'https://github.com', 'https://github.com/o', 'https://github.com//r',
+    'https://github.com/orgs/o/repositories', 'https://github.com/settings/profile', 'https://github.com/o/../r',
+    'https://gitlab.com/o/r', 'gitlab.com/o', 'https://github.com.evil.test/o/r', 'https://github.com@evil.test/o/r',
+    'https://evil.test/github.com/o/r', 'ftp://github.com/o/r', 'https://github.com:8080/o/r', 'https://github.com\\o/r',
+    'https://admin.github.com/o/r', 'https://admin.github.com/stafftools/users/o', 'https://admin.github.com/stafftools/repositories/o',
+    'git@gitlab.com:o/r.git', 'https://github.com/o/r%2Fx',
+  ]) {
+    const r = C.parseRepoLink(bad);
+    assert.equal(r.ok, false, bad);
+    assert.ok(r.error, bad);
+  }
+});
+
 test('validateRepo', () => {
   assert.ok(C.validateRepo('example-org', 'my.repo_1').ok);
   for (const [o, r] of [['', 'r'], ['o', ''], ['o/x', 'r'], ['o', '..'], ['o', 'a/b'], ['o', 'a?b'], ['-o', 'r']]) assert.equal(C.validateRepo(o, r).ok, false);

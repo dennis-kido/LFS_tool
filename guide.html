@@ -105,7 +105,16 @@
         <ol>
           <li>Sign in to stafftools in the same Chrome profile.</li>
           <li>Click the <strong>LFS Object Deleter</strong> icon in the toolbar.</li>
-          <li>Enter the <strong>Organisation</strong> and <strong>Repository</strong>.</li>
+          <li>
+            Paste a link into <strong>Repository link</strong>. You can use:
+            <ul>
+              <li>a GitHub repository link, including one to a page inside the repository or a clone address ending in <code>.git</code>;</li>
+              <li>a stafftools repository link, the kind containing <code>/stafftools/repositories/</code>;</li>
+              <li>just the names, as <code>org/repo</code>.</li>
+            </ul>
+            Check the <code>org/repo</code> shown below the box. If the link
+            isn't recognised, the extension explains why and won't start.
+          </li>
           <li>
             If you came from the extraction page, the IDs are already filled
             in. Otherwise paste them, or click <strong>Upload .txt file</strong>
@@ -216,8 +225,8 @@
             restore run replaces them.
           </li>
           <li>
-            <strong>Restore a list:</strong> start a new run, enter the
-            repository and IDs, choose <strong>Restore</strong> and click
+            <strong>Restore a list:</strong> start a new run, paste the
+            repository link and IDs, choose <strong>Restore</strong> and click
             <strong>Review and restore…</strong>.
           </li>
         </ul>
@@ -233,7 +242,7 @@
         <p>Read the message at the top of the run. To check an object yourself, open stafftools in another tab.</p>
         <ul>
           <li><strong>Login redirect, access denied or security check:</strong> open stafftools, sign in or complete the check yourself, then click <strong>Resume</strong>.</li>
-          <li><strong>Unexpected page:</strong> check the organisation and repository names and that you can open the page yourself.</li>
+          <li><strong>Unexpected page:</strong> check the repository link and that you can open the page yourself.</li>
           <li><strong>Repeated errors:</strong> stafftools may be slow or limiting requests. Wait a while, then resume.</li>
           <li>
             <strong>Unrecognised result, state or confirmation:</strong> the

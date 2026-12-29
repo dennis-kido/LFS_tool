@@ -21,11 +21,11 @@
   <p id="handoff" class="banner" role="status" hidden></p>
 
   <form id="setup" class="card" autocomplete="off">
-    <div class="grid2">
-      <label>Organisation<input id="org" required spellcheck="false" placeholder="octo-org"></label>
-      <label>Repository<input id="repo" required spellcheck="false" placeholder="octo-repo"></label>
+    <div class="repofield">
+      <label for="repolink">Repository link</label>
+      <input id="repolink" aria-describedby="repoinfo" required spellcheck="false" placeholder="https://github.com/octo-org/octo-repo">
+      <p id="repoinfo" aria-live="polite"></p>
     </div>
-    <p id="repoinfo" class="bad" aria-live="polite" hidden></p>
     <label for="ids">Object IDs</label>
     <p id="limit" class="muted">This tool handles up to 500 objects per run. Longer lists are split into batches.</p>
     <textarea id="ids" aria-describedby="limit" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>

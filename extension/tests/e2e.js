@@ -99,8 +99,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       opened = 0;
       assert.equal((await setConfig(config)).ok, true);
       await app.reload();
-      await app.fill('#org', 'example-org');
-      await app.fill('#repo', 'example-repo');
+      await app.fill('#repolink', 'example-org/example-repo');
     }
     // Every visible box starts clear, and each one is needed to enable the button.
     async function accept(n) {
@@ -157,6 +156,16 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await app.waitForFunction(() => /rejected/.test(document.getElementById('error').textContent));
       await app.setInputFiles('#file', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from(`${id}\n`) });
       await app.waitForSelector('#start:enabled');
+      for (const bad of ['example-org', 'https://example.com/example-org/example-repo', 'https://github.com/orgs/example-org']) {
+        await app.fill('#repolink', bad);
+        assert.ok(await app.isDisabled('#start'));
+        assert.equal(await app.getAttribute('#repoinfo', 'class'), 'bad');
+      }
+      for (const ok of ['example-org/example-repo', 'https://admin.github.com/stafftools/repositories/example-org/example-repo', 'https://github.com/example-org/example-repo/pulls']) {
+        await app.fill('#repolink', ok);
+        assert.equal(await app.textContent('#repoinfo'), 'Repository: example-org/example-repo');
+        assert.ok(await app.isEnabled('#start'));
+      }
       await app.check('input[value="delete"]');
       await app.click('#start');
       assert.ok(await app.isDisabled('#c-ok'));
@@ -390,8 +399,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await home.click('#use-deleter');
       await app.waitForSelector('#batchinfo');
       await home.close();
-      await app.fill('#org', 'example-org');
-      await app.fill('#repo', 'example-repo');
+      await app.fill('#repolink', 'https://admin.github.com/stafftools/repositories/example-org/example-repo/large_files');
       await app.check('input[value="delete"]');
       assert.match(await app.textContent('#batchinfo'), /2 batches.*first 10 now.*remaining 3 in a second run/);
       await app.click('#start');
@@ -506,8 +514,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await status(home, /filled in/);
       await app.waitForFunction(() => document.getElementById('ids').value);
       assert.equal(await app.inputValue('#ids'), ids.join('\n'));
-      assert.equal(await app.inputValue('#org'), '');
-      assert.equal(await app.inputValue('#repo'), '');
+      assert.equal(await app.inputValue('#repolink'), '');
       assert.ok(await app.isChecked('input[value="dry"]'));
       assert.equal(app.url(), `chrome-extension://${extId}/app.html`);
       assert.equal(await getRun(), undefined);
@@ -523,8 +530,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await status(home, /not a bare/);
 
       // An active run is left alone.
-      await app.fill('#org', 'example-org');
-      await app.fill('#repo', 'example-repo');
+      await app.fill('#repolink', 'https://github.com/example-org/example-repo.git');
       mock.objects.get(ids[0]).state = 'Pending';
       await begin(ids, 'dry');
       const halted = await settled();
