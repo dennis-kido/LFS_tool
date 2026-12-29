@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LFS object extractor</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Git LFS review</p>
+        <h1>Extract LFS object IDs</h1>
+        <p class="lede">
+          Upload a customer CSV, JSON, or TXT file. The page detects the format,
+          converts it the same way as the command-line tool, and lists unique
+          SHA-256 object IDs. Files stay in this browser and are not sent to a
+          server.
+        </p>
+      </header>
+
+      <section class="panel" aria-labelledby="upload-heading">
+        <h2 id="upload-heading">Customer document</h2>
+        <div
+          id="dropzone"
+          class="dropzone"
+          tabindex="0"
+          role="button"
+          aria-controls="file-input"
+          aria-describedby="dropzone-help"
+        >
+          <p class="dropzone-title">Drop a file here, or choose one</p>
+          <p id="dropzone-help" class="dropzone-help">
+            CSV, JSON (object, array, string, or NDJSON), and TXT are detected
+            from the file content.
+          </p>
+          <label class="file-label">
+            <span>Choose file</span>
+            <input id="file-input" type="file" />
+          </label>
+        </div>
+        <p id="file-name" class="file-name" hidden></p>
+      </section>
+
+      <section id="status" class="panel status" hidden aria-live="polite"></section>
+
+      <section id="results" class="panel" hidden aria-labelledby="results-heading">
+        <h2 id="results-heading">Results</h2>
+        <dl class="meta">
+          <div>
+            <dt>Detected format</dt>
+            <dd id="detected-format"></dd>
+          </div>
+          <div>
+            <dt>Object count</dt>
+            <dd id="object-count"></dd>
+          </div>
+        </dl>
+
+        <div class="actions">
+          <button id="download-objects" type="button">Download object IDs</button>
+          <button id="download-converted" type="button" class="secondary">
+            Download converted TXT
+          </button>
+        </div>
+
+        <h3>Object IDs</h3>
+        <ol id="object-list" class="object-list"></ol>
+        <p id="object-empty" class="muted" hidden>No Git LFS objects were found.</p>
+      </section>
+    </main>
+    <script src="lfs-core.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
