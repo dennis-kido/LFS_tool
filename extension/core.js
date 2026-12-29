@@ -12,7 +12,7 @@
   const DELETE_LABEL = 'Delete';
   const RESTORE_LABEL = 'Restore';
   const ID_RE = /^[0-9a-f]{64}$/;
-  const MAX_IDS = 5000; // per run; longer lists are split into batches
+  const MAX_IDS = 500; // per run; longer lists are split into batches
   const MAX_TOTAL_IDS = 50000; // keeps the stored queue well inside the storage quota
   const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 

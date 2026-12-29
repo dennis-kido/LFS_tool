@@ -27,7 +27,7 @@ function testCopy(dir, origin, site) {
   patch('core.js', "const ORIGIN = 'https://admin.github.com';", `const ORIGIN = '${origin}';`);
   patch('manifest.json', 'https://lfs-tool.denniskariuki.com/*', 'http://localhost/*');
   patch('core.js', "SITE_ORIGIN = 'https://lfs-tool.denniskariuki.com'", `SITE_ORIGIN = '${site}'`);
-  if (!FULL) patch('core.js', 'const MAX_IDS = 5000;', 'const MAX_IDS = 10;');
+  if (!FULL) patch('core.js', 'const MAX_IDS = 500;', 'const MAX_IDS = 10;');
   patch('core.js', 'delayBetweenObjectsMs: [500,', 'delayBetweenObjectsMs: [0,');
   patch('core.js', 'delayBetweenActionsMs: [200,', 'delayBetweenActionsMs: [0,');
   patch('core.js', 'retryDelayMs: [1000,', 'retryDelayMs: [0,');

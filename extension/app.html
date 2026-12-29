@@ -27,7 +27,8 @@
     </div>
     <p id="repoinfo" class="bad" aria-live="polite" hidden></p>
     <label for="ids">Object IDs</label>
-    <textarea id="ids" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>
+    <p id="limit" class="muted">This tool handles up to 500 objects per run. Longer lists are split into batches.</p>
+    <textarea id="ids" aria-describedby="limit" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>
     <div class="row">
       <button type="button" id="upload">Upload .txt file</button><input id="file" type="file" accept=".txt,text/plain" hidden>
       <span id="idinfo" class="muted" aria-live="polite"></span>

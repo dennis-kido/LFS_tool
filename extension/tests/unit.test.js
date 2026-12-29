@@ -23,7 +23,8 @@ test('parseIds rejects anything else', () => {
 });
 
 test('remainingIds', () => {
-  assert.equal(C.MAX_IDS, 5000);
+  assert.equal(C.MAX_IDS, 500);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "app.html"), "utf8"), /up to 500 objects per run/);
   const queue = { key: 'k', later: ['c'] };
   assert.deepEqual(C.remainingIds({ batch: { key: 'k' }, ids: [A, B], index: 1 }, queue), [B, 'c']);
   assert.deepEqual(C.remainingIds({ ids: [A], index: 0 }, queue), ['c']);
