@@ -2,6 +2,7 @@
 const C = window.LfsCore;
 const $ = (id) => document.getElementById(id);
 let current = null;
+let queue = null;
 let busy = false;
 let pace = null;
 let loaded = false;
@@ -21,7 +22,17 @@ async function act(msg) {
   if (!r.ok) showError(r.error);
   return r;
 }
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const fmt = (n) => n.toLocaleString('en-US');
+const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
+const VERBS = { dry: 'check', delete: 'delete', restore: 'restore' };
+const MODES = { dry: 'Dry run', delete: 'Delete mode', restore: 'Restore mode' };
+
+function batchPlan(n, m) {
+  if (n <= C.MAX_IDS) return '';
+  const rest = n - C.MAX_IDS;
+  const runs = Math.ceil(n / C.MAX_IDS);
+  return `This list will run in ${runs} batches. We will ${VERBS[m]} the first ${fmt(C.MAX_IDS)} now, then you can start ${runs === 2 ? `the remaining ${fmt(rest)} in a second run` : `the remaining ${fmt(rest)} in ${runs - 1} more runs`}.`;
+}
 const mode = () => document.querySelector('input[name="mode"]:checked').value;
 
 function validate() {
@@ -36,6 +47,9 @@ function validate() {
   const repoBad = !repo.ok && !!$('org').value.trim() && !!$('repo').value.trim();
   $('repoinfo').hidden = !repoBad;
   $('repoinfo').textContent = repoBad ? repo.error : '';
+  const plan = parsed.ok ? batchPlan(parsed.ids.length, mode()) : '';
+  $('batchinfo').textContent = plan;
+  $('batchinfo').hidden = !plan;
   const action = C.actionFor(mode());
   $('start').textContent = action ? `Review and ${action.verb}…` : 'Start dry run';
   $('start').className = mode() === 'delete' ? 'danger solid' : 'primary';
@@ -55,7 +69,7 @@ $('file').addEventListener('change', async (e) => {
   $('ids').value = '';
   validate();
   if (!/\.txt$/i.test(f.name)) return showError('Only .txt files are accepted.');
-  if (f.size > C.MAX_INPUT_BYTES) return showError('That file is larger than 1 MB.');
+  if (f.size > C.MAX_INPUT_BYTES) return showError('That file is larger than 4 MB.');
   const text = await f.text();
   const parsed = C.parseIds(text);
   if (!parsed.ok) return showError(`${f.name} was rejected. ${parsed.error}`);
@@ -63,23 +77,31 @@ $('file').addEventListener('change', async (e) => {
   validate();
 });
 
-function askConfirm(repo, count, m, replacing) {
+function openDialog() {
   const d = $('confirm');
-  const action = C.actionFor(m);
-  const restore = m === 'restore';
-  $('c-title').textContent = `Confirm ${action.noun.toLowerCase()}`;
-  $('c-verb').textContent = action.verb;
-  $('c-prep').textContent = restore ? 'in' : 'from';
-  $('c-note').hidden = !replacing;
-  $('c-count').textContent = plural(count, 'LFS object');
-  $('c-repo').textContent = repo;
-  $('c-ok').textContent = `${action.label} ${plural(count, 'object')}`;
-  $('c-ok').className = restore ? 'primary' : 'danger solid';
   $('c-check').checked = false;
   $('c-ok').disabled = true;
   d.returnValue = '';
   d.showModal();
   return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok' && $('c-check').checked), { once: true }));
+}
+
+function askConfirm(repo, total, m, replacing) {
+  const count = Math.min(total, C.MAX_IDS);
+  const label = m === 'dry' ? 'Check' : C.actionFor(m).label;
+  $('c-body').hidden = false;
+  $('c-ack').textContent = 'I checked the repository and the number of objects.';
+  $('c-title').textContent = m === 'dry' ? 'Confirm next batch' : `Confirm ${C.actionFor(m).noun.toLowerCase()}`;
+  $('c-verb').textContent = VERBS[m];
+  $('c-prep').textContent = m === 'delete' ? 'from' : 'in';
+  $('c-note').hidden = !replacing;
+  $('c-batch').hidden = total <= C.MAX_IDS;
+  $('c-batch').textContent = `${plural(total - count, 'more object')} will be kept for a later run.`;
+  $('c-count').textContent = plural(count, 'LFS object');
+  $('c-repo').textContent = repo;
+  $('c-ok').textContent = `${label} ${plural(count, 'object')}`;
+  $('c-ok').className = m === 'delete' ? 'danger solid' : 'primary';
+  return openDialog();
 }
 $('c-check').addEventListener('change', () => { $('c-ok').disabled = !$('c-check').checked; });
 
@@ -91,7 +113,7 @@ $('setup').addEventListener('submit', async (e) => {
   if (C.actionFor(msg.mode)) {
     const name = `${repo.org}/${repo.repo}`;
     if (!(await askConfirm(name, parsed.ids.length, msg.mode))) return;
-    msg.confirm = { repo: name, count: parsed.ids.length, mode: msg.mode };
+    msg.confirm = { repo: name, count: Math.min(parsed.ids.length, C.MAX_IDS), mode: msg.mode };
   }
   busy = true;
   $('handoff').hidden = true;
@@ -112,21 +134,51 @@ $('restore').addEventListener('click', async () => {
   busy = false;
 });
 
+$('next').addEventListener('click', async () => {
+  if (!queue || busy) return;
+  const { key, org, repo, mode: m } = queue;
+  const total = C.remainingIds(current, queue).length;
+  const name = `${org}/${repo}`;
+  if (!total || !(await askConfirm(name, total, m, true))) return;
+  busy = true;
+  await act({ type: 'nextBatch', key, confirm: { repo: name, count: Math.min(total, C.MAX_IDS), mode: m } });
+  busy = false;
+});
+
+$('discard').addEventListener('click', async () => {
+  const n = plural(C.remainingIds(current, queue).length, 'remaining object ID');
+  $('c-title').textContent = `Discard ${n}?`;
+  $('c-body').hidden = $('c-batch').hidden = $('c-note').hidden = true;
+  $('c-ack').textContent = 'I no longer need these IDs.';
+  $('c-ok').textContent = 'Discard';
+  $('c-ok').className = 'danger solid';
+  if (await openDialog()) await act({ type: 'discardQueue' });
+});
+
+$('download-rest').addEventListener('click', () => {
+  if (queue) saveFile(`lfs-remaining-${queue.org}-${queue.repo}.txt`, C.remainingIds(current, queue).join('\n') + '\n', 'text/plain');
+});
+
 for (const [id, type] of [['pause', 'pause'], ['resume', 'resume'], ['stop', 'stop'], ['clear', 'clear']]) {
   $(id).addEventListener('click', () => act({ type }));
 }
 
 $('download').addEventListener('click', () => {
   if (!current) return;
-  const url = URL.createObjectURL(new Blob([C.toCsv(current)], { type: 'text/csv' }));
+  const part = current.batch ? `-batch${current.batch.number}` : '';
+  saveFile(`lfs-${current.mode}${part}-${current.org}-${current.repo}-${current.startedAt.replace(/[:.]/g, '-')}.csv`, C.toCsv(current), 'text/csv');
+});
+
+function saveFile(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `lfs-${current.mode}-${current.org}-${current.repo}-${current.startedAt.replace(/[:.]/g, '-')}.csv`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-});
+}
 
 function el(tag, text, cls) {
   const n = document.createElement(tag);
@@ -149,7 +201,7 @@ function applyPrefill() {
   const n = plural(prefill.count, 'object ID');
   $('handoff').hidden = false;
   if (current) {
-    $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. ${['completed', 'stopped'].includes(current.status) ? 'Download these results if you need them, then click New run.' : 'They will be filled in when you start a new run.'}`;
+    $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. ${C.remainingIds(current, queue).length && ['completed', 'stopped'].includes(current.status) ? 'Finish or discard the remaining batch first, then click New run.' : ['completed', 'stopped'].includes(current.status) ? 'Download these results if you need them, then click New run.' : 'They will be filled in when you start a new run.'}`;
     return;
   }
   if ($('confirm').open) $('confirm').close('cancel');
@@ -182,7 +234,8 @@ function render(run) {
   document.title = `${s.done}/${s.total} · LFS Object Deleter`;
   $('run-title').textContent = `${run.org}/${run.repo}`;
   const action = C.actionFor(run.mode);
-  $('run-meta').textContent = `${action ? `${action.label} mode` : 'Dry run'} · started ${new Date(run.startedAt).toLocaleString()}`;
+  const part = run.batch ? ` · Batch ${run.batch.number} of ${run.batch.total}${run.batch.later && run.status !== 'completed' && run.status !== 'stopped' ? ` (${fmt(run.batch.later)} saved for later)` : ''}` : '';
+  $('run-meta').textContent = `${MODES[run.mode]}${part} · started ${new Date(run.startedAt).toLocaleString()}`;
   $('run-status').textContent = st === 'halted' ? 'Stopped on a problem' : st;
   $('run-status').className = `pill ${st}`;
   $('bar').max = s.total;
@@ -193,7 +246,9 @@ function render(run) {
   $('current').textContent = st === 'running' && id ? `${run.step || 'Waiting'}: ${id}` : st !== 'completed' && id ? `Next: ${id}` : '';
 
   let msg = run.message || '';
-  if (st === 'completed') msg = `Run complete. All ${plural(s.total, 'object')} were processed.`;
+  const finished = st === 'completed' || st === 'stopped';
+  const rest = finished ? C.remainingIds(run, queue).length : 0;
+  if (st === 'completed') msg = `${run.batch ? `Batch ${run.batch.number}` : 'Run'} complete. All ${plural(s.total, 'object')} were processed.`;
   if (st === 'halted') msg = `Run stopped: ${msg}`;
   if ((st === 'halted' || st === 'paused') && run.inflight) msg += ` Resuming searches this object again and ${action.verb}s it if it is still ${action.fromState}.`;
   $('message').textContent = msg;
@@ -212,7 +267,13 @@ function render(run) {
   $('pause').hidden = st !== 'running';
   $('resume').hidden = !(st === 'paused' || st === 'halted');
   $('stop').hidden = !['running', 'paused', 'halted'].includes(st);
-  $('clear').hidden = !['completed', 'stopped'].includes(st);
+  $('clear').hidden = !finished || rest > 0;
+  $('queue').hidden = !rest;
+  if (rest) {
+    const size = Math.min(rest, C.MAX_IDS);
+    $('queue-text').textContent = `${plural(rest, 'object')} remaining for ${queue.org}/${queue.repo} (${MODES[queue.mode]}).${st === 'stopped' && run.batch ? ' This includes the objects this batch did not finish.' : ''}`;
+    $('next').textContent = `Start next batch (${fmt(size)})…`;
+  }
   const undo = C.restorableIds(run).length;
   $('restore').hidden = !undo;
   $('restore').textContent = `Restore ${plural(undo, 'deleted object')}…`;
@@ -249,9 +310,11 @@ $('reset-config').addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === 'local' && ch.queue) queue = ch.queue.newValue || null;
   if (area === 'local' && ch.run) render(ch.run.newValue);
+  else if (area === 'local' && ch.queue && current) render(current);
   if (area === 'session' && ch.prefill && ch.prefill.newValue) { prefill = ch.prefill.newValue; applyPrefill(); }
 });
 chrome.storage.session.get('prefill').then((d) => { if (d.prefill) { prefill = d.prefill; applyPrefill(); } });
-chrome.storage.local.get('run').then((d) => render(d.run));
+chrome.storage.local.get(['run', 'queue']).then((d) => { queue = d.queue || null; render(d.run); });
 loadSettings();

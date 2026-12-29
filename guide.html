@@ -110,7 +110,7 @@
             If you came from the extraction page, the IDs are already filled
             in. Otherwise paste them, or click <strong>Upload .txt file</strong>
             and pick the downloaded file. Each line must be one 64-character lowercase
-            ID. A run takes up to 5,000 IDs.
+            ID. The tool handles up to 500 objects per run, and longer lists are split into batches.
           </li>
           <li>
             Leave <strong>Dry run</strong> selected and click
@@ -146,7 +146,22 @@
           <li><strong>Download results (CSV)</strong> saves the outcome for every ID.</li>
         </ul>
         <p>
-          Each deletion takes a few seconds, so 400 objects take roughly half an hour.
+          Each deletion takes a few seconds, so a full run of 500 objects takes roughly half an hour or more.
+        </p>
+
+        <h3>Lists over 500 objects</h3>
+        <p>
+          You can enter up to 50,000 IDs at once. The extension tells you it
+          will split them and processes the first 500. When that batch
+          finishes, click <strong>Start next batch</strong> and confirm to
+          continue on the same repository in the same mode. Download each
+          batch's results before moving on if you need them.
+        </p>
+        <p>
+          The remaining IDs are kept if you reload the page or stop a batch.
+          After a stop, the next batch also picks up the objects that batch
+          didn't finish. Use <strong>Download remaining IDs</strong> to save
+          them or <strong>Discard remaining</strong> to drop them.
         </p>
 
         <h3>Results</h3>

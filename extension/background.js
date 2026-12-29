@@ -5,6 +5,7 @@ const C = self.LfsCore;
 const POLL_MS = 150;
 
 let run = null; // in-memory copy of the persisted run
+let queue = null; // later batches of a long list, stored apart so each step stays cheap to save
 let loopActive = false;
 let request = null; // 'pause' | 'stop'
 let lock = Promise.resolve();
@@ -25,7 +26,8 @@ async function save() {
 
 // A run still marked running when the worker starts was cut off. Never resume on our own.
 const ready = (async () => {
-  const stored = (await chrome.storage.local.get('run')).run;
+  const { run: stored, queue: savedQueue } = await chrome.storage.local.get(['run', 'queue']);
+  queue = savedQueue || null;
   if (!stored) return;
   run = stored;
   if (run.status === 'running') {
@@ -86,8 +88,18 @@ async function command(msg) {
       // Undo a finished delete run, using only what that run recorded.
       const ids = C.restorableIds(run);
       if (!ids.length || msg.startedAt !== run.startedAt) return { ok: false, error: 'There are no deleted objects from this run to restore.' };
-      return start({ org: run.org, repo: run.repo, text: ids.join('\n'), mode: 'restore', confirm: msg.confirm });
+      return start({ org: run.org, repo: run.repo, text: ids.join('\n'), mode: 'restore', confirm: msg.confirm }, { undo: true });
     }
+    case 'nextBatch': {
+      const ids = C.remainingIds(run, queue);
+      if (!ids.length || msg.key !== queue.key) return { ok: false, error: 'There are no remaining objects to process.' };
+      return start({ org: queue.org, repo: queue.repo, text: ids.join('\n'), mode: queue.mode, confirm: msg.confirm }, { next: true });
+    }
+    case 'discardQueue':
+      if (isActive()) return { ok: false, error: 'Stop the current run first.' };
+      queue = null;
+      await chrome.storage.local.remove('queue');
+      return { ok: true };
     case 'pause':
       if (!loopActive) return { ok: false, error: 'No run is active.' };
       if (!request) request = 'pause';
@@ -118,8 +130,10 @@ async function command(msg) {
     }
     case 'clear':
       if (loopActive || (run && ['running', 'paused', 'halted'].includes(run.status))) return { ok: false, error: 'Stop the current run first.' };
+      if (C.remainingIds(run, queue).length) return { ok: false, error: 'Finish or discard the remaining objects first.' };
       run = null;
-      await chrome.storage.local.remove('run');
+      queue = null;
+      await chrome.storage.local.remove(['run', 'queue']);
       return { ok: true };
     case 'saveConfig': {
       if (loopActive) return { ok: false, error: 'Pause the run before changing settings.' };
@@ -138,25 +152,41 @@ async function loadConfig() {
   return m.config;
 }
 
-async function start(msg) {
-  if (loopActive || (run && ['running', 'paused', 'halted'].includes(run.status))) return { ok: false, error: 'Another run is in progress.' };
+async function start(msg, opts = {}) {
+  if (isActive()) return { ok: false, error: 'Another run is in progress.' };
+  const pending = C.remainingIds(run, queue);
+  if (pending.length && !opts.next && !opts.undo) return { ok: false, error: 'Finish or discard the remaining objects first.' };
   const repo = C.validateRepo(msg.org, msg.repo);
   if (!repo.ok) return repo;
   const parsed = C.parseIds(msg.text);
   if (!parsed.ok) return parsed;
   const action = C.actionFor(msg.mode);
   if (msg.mode !== 'dry' && !action) return { ok: false, error: 'Unknown mode.' };
-  if (action) {
+  const ids = parsed.ids.slice(0, C.MAX_IDS);
+  const later = parsed.ids.slice(C.MAX_IDS);
+  if (action || opts.next) {
     const c = msg.confirm || {};
-    if (c.repo !== `${repo.org}/${repo.repo}` || c.count !== parsed.ids.length || c.mode !== msg.mode) return { ok: false, error: `${action.noun} was not confirmed for this repository and count.` };
+    if (c.repo !== `${repo.org}/${repo.repo}` || c.count !== ids.length || c.mode !== msg.mode) return { ok: false, error: `${action ? action.noun : 'The next batch'} was not confirmed for this repository and count.` };
   }
+  const config = await loadConfig();
+  const startedAt = now();
+  let batch = null;
+  if (opts.undo) {
+    // Keep any unfinished batches while an undo run replaces the results.
+    if (queue) queue = pending.length ? { ...queue, later: pending } : null;
+  } else if (opts.next || later.length) {
+    const number = opts.next ? queue.number + 1 : 1;
+    const total = number + Math.ceil(later.length / C.MAX_IDS);
+    queue = { key: `${startedAt}-${number}`, org: repo.org, repo: repo.repo, mode: msg.mode, number, total, later };
+    batch = { key: queue.key, number, total, later: later.length };
+  } else queue = null;
   run = {
     org: repo.org, repo: repo.repo, mode: msg.mode, confirmed: !!action,
-    ids: parsed.ids, index: 0, results: [], issue: null, inflight: null,
+    ids, batch, index: 0, results: [], issue: null, inflight: null,
     status: 'running', step: 'Opening repository page', message: '', errors: 0,
-    tabId: null, config: await loadConfig(), startedAt: now(), finishedAt: null,
+    tabId: null, config, startedAt, finishedAt: null, updatedAt: startedAt,
   };
-  await save();
+  await chrome.storage.local.set({ run, queue });
   launch();
   return { ok: true };
 }

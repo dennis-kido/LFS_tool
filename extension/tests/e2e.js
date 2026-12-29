@@ -27,6 +27,7 @@ function testCopy(dir, origin, site) {
   patch('core.js', "const ORIGIN = 'https://admin.github.com';", `const ORIGIN = '${origin}';`);
   patch('manifest.json', 'https://lfs-tool.denniskariuki.com/*', 'http://localhost/*');
   patch('core.js', "SITE_ORIGIN = 'https://lfs-tool.denniskariuki.com'", `SITE_ORIGIN = '${site}'`);
+  if (!FULL) patch('core.js', 'const MAX_IDS = 500;', 'const MAX_IDS = 10;');
   patch('core.js', 'delayBetweenObjectsMs: [500,', 'delayBetweenObjectsMs: [0,');
   patch('core.js', 'delayBetweenActionsMs: [200,', 'delayBetweenActionsMs: [0,');
   patch('core.js', 'retryDelayMs: [1000,', 'retryDelayMs: [0,');
@@ -347,6 +348,95 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
         assert.equal(mock.restores.length, sent);
       });
     }
+
+    if (!FULL) await test('long lists run in confirmed batches', async () => {
+      await fresh();
+      const ids = Array.from({ length: 13 }, (_, i) => mock.add(100 + i));
+      const home = await context.newPage();
+      await home.goto(site);
+      await home.setInputFiles('#file-input', { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from(ids.join('\n')) });
+      await home.click('#use-deleter');
+      await app.waitForSelector('#batchinfo');
+      await home.close();
+      await app.fill('#org', 'example-org');
+      await app.fill('#repo', 'example-repo');
+      await app.check('input[value="delete"]');
+      assert.match(await app.textContent('#batchinfo'), /2 batches.*first 10 now.*remaining 3 in a second run/);
+      await app.click('#start');
+      assert.equal(await app.textContent('#c-count'), '10 LFS objects');
+      await app.check('#c-check');
+      await app.click('#c-ok');
+      let r = await settled();
+      assert.equal(r.ids.length, 10);
+      assert.equal(mock.deletes.length, 10);
+
+      await app.reload();
+      await app.waitForSelector('#queue');
+      assert.ok(await app.isHidden('#clear'));
+      const key = r.batch.key;
+      for (const msg of [{ type: 'nextBatch', key }, { type: 'clear' }]) assert.equal((await app.evaluate((m) => chrome.runtime.sendMessage(m), msg)).ok, false);
+      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download-rest')]);
+      assert.equal(fs.readFileSync(await dl.path(), 'utf8').trim(), ids.slice(10).join('\n'));
+
+      // The next batch stops on a problem; what it did not finish is kept.
+      mock.objects.get(ids[11]).state = 'Pending';
+      const next = async (n) => {
+        await app.click('#next');
+        assert.match(await app.textContent('#c-count'), new RegExp(`^${n} LFS`));
+        assert.ok(await app.isDisabled('#c-ok'));
+        await app.check('#c-check');
+        await app.click('#c-ok');
+        await until((x) => x.ids.length === n && x.status !== 'running');
+        return getRun();
+      };
+      r = await next(3);
+      assert.equal(r.status, 'halted');
+      assert.equal(r.mode, 'delete');
+      assert.equal(r.repo, 'example-repo');
+      await app.click('#stop');
+      await app.waitForSelector('#queue');
+      assert.match(await app.textContent('#queue-text'), /^2 objects remaining/);
+
+      // Undoing a batch keeps the queue too.
+      await app.click('#restore');
+      await app.check('#c-check');
+      await app.click('#c-ok');
+      await until((x) => x.mode === 'restore' && x.status === 'completed');
+      mock.objects.get(ids[11]).state = 'Available';
+      r = await next(2);
+      assert.equal(r.status, 'completed');
+      assert.deepEqual(r.ids, ids.slice(11));
+      assert.ok(await app.isHidden('#queue'));
+      await app.click('#clear');
+      await app.waitForSelector('#setup');
+      opened = 0;
+      mock.navigations = 0;
+    });
+
+    if (!FULL) await test('a stopped dry-run batch can continue or be discarded', async () => {
+      await fresh({}, { timing: { ...FAST.timing, delayBetweenObjectsMs: 200 } });
+      const ids = Array.from({ length: 12 }, (_, i) => mock.add(200 + i));
+      await begin(ids, 'dry');
+      await until((r) => r.index >= 1);
+      await app.click('#stop');
+      const r = await settled();
+      const left = 12 - r.index;
+      await app.click('#next');
+      assert.equal(await app.textContent('#c-title'), 'Confirm next batch');
+      await app.check('#c-check');
+      await app.click('#c-ok');
+      await until((x) => x.batch.number === 2);
+      await app.click('#stop');
+      const s = await settled();
+      assert.equal(s.ids.length, 10);
+      assert.equal(s.batch.later, left - 10);
+      await app.click('#discard');
+      await app.check('#c-check');
+      await app.click('#c-ok');
+      await app.click('#clear');
+      await app.waitForSelector('#setup');
+      opened = 0;
+    });
 
     await test('website handoff only prefills', async () => {
       await fresh();

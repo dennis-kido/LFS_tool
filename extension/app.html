@@ -27,11 +27,13 @@
     </div>
     <p id="repoinfo" class="bad" aria-live="polite" hidden></p>
     <label for="ids">Object IDs</label>
-    <textarea id="ids" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>
+    <p id="limit" class="muted">This tool handles up to 500 objects per run. Longer lists are split into batches.</p>
+    <textarea id="ids" aria-describedby="limit" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>
     <div class="row">
       <button type="button" id="upload">Upload .txt file</button><input id="file" type="file" accept=".txt,text/plain" hidden>
       <span id="idinfo" class="muted" aria-live="polite"></span>
     </div>
+    <p id="batchinfo" class="banner" aria-live="polite" hidden></p>
     <fieldset>
       <legend>Mode</legend>
       <label class="choice"><input type="radio" name="mode" value="dry" checked> <span><b>Dry run</b> — search only, delete nothing</span></label>
@@ -65,6 +67,14 @@
       <button id="restore" class="primary"></button>
       <button id="clear">New run</button>
     </div>
+    <div id="queue" class="queue" hidden>
+      <p id="queue-text"></p>
+      <div class="row">
+        <button id="next" class="primary"></button>
+        <button id="download-rest">Download remaining IDs</button>
+        <button id="discard" class="danger">Discard remaining</button>
+      </div>
+    </div>
     <h3>Recent results</h3>
     <div class="tablewrap">
       <table>
@@ -88,9 +98,10 @@
   <dialog id="confirm">
     <form method="dialog">
       <h2 id="c-title">Confirm deletion</h2>
-      <p>This will <span id="c-verb">delete</span> up to <strong id="c-count"></strong> <span id="c-prep">from</span> <strong id="c-repo"></strong> on stafftools.</p>
+      <p id="c-body">This will <span id="c-verb">delete</span> up to <strong id="c-count"></strong> <span id="c-prep">from</span> <strong id="c-repo"></strong> on stafftools.</p>
+      <p id="c-batch" class="muted" hidden></p>
       <p id="c-note" class="muted" hidden>The results of the current run will be replaced. Cancel and download them first if you need them.</p>
-      <label class="choice"><input type="checkbox" id="c-check"> <span>I checked the repository and the number of objects.</span></label>
+      <label class="choice"><input type="checkbox" id="c-check"> <span id="c-ack">I checked the repository and the number of objects.</span></label>
       <div class="row end">
         <button value="cancel" id="c-cancel" autofocus>Cancel</button>
         <button value="ok" id="c-ok" class="danger solid" disabled>Delete</button>

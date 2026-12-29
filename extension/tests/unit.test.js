@@ -17,8 +17,18 @@ test('parseIds rejects anything else', () => {
   for (const bad of ['', '  \n', `sha256:${A}`, A.toUpperCase(), A.slice(1), `${A}0`, `${A},${B}`, `${A} ${B}`, `oid\n${A}`, `["${A}"]`, `"${A}"`, `${A}\nhello`]) {
     assert.equal(C.parseIds(bad).ok, false, bad);
   }
-  const many = Array.from({ length: C.MAX_IDS + 1 }, (_, i) => i.toString(16).padStart(64, '0')).join('\n');
-  assert.equal(C.parseIds(many).ok, false);
+  const list = (n) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(64, '0')).join('\n');
+  assert.equal(C.parseIds(list(C.MAX_TOTAL_IDS + 1)).ok, false);
+  assert.equal(C.parseIds(list(C.MAX_TOTAL_IDS)).ids.length, C.MAX_TOTAL_IDS);
+});
+
+test('remainingIds', () => {
+  assert.equal(C.MAX_IDS, 500);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "app.html"), "utf8"), /up to 500 objects per run/);
+  const queue = { key: 'k', later: ['c'] };
+  assert.deepEqual(C.remainingIds({ batch: { key: 'k' }, ids: [A, B], index: 1 }, queue), [B, 'c']);
+  assert.deepEqual(C.remainingIds({ ids: [A], index: 0 }, queue), ['c']);
+  assert.deepEqual(C.remainingIds(null, null), []);
 });
 
 test('validateRepo', () => {
