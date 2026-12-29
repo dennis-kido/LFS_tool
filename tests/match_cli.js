@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
  * Check that the browser extractor matches the Python CLI on repo fixtures.
+ * The converted TXT download is the object ID listing, not the intermediate
+ * converted document.
  */
 "use strict";
 
@@ -49,6 +51,27 @@ function checkFile(filePath, outputDir) {
   }
   if (browser.objectsText !== cli.listing) {
     problems.push("object listing differs from CLI");
+  }
+  if (browser.convertedDownloadText !== browser.objectsText) {
+    problems.push("converted download differs from the object ID listing");
+  }
+  if (browser.convertedDownloadText !== cli.listing) {
+    problems.push("converted download differs from CLI object listing");
+  }
+  const downloadLines = browser.convertedDownloadText
+    ? browser.convertedDownloadText.replace(/\n$/, "").split("\n")
+    : [];
+  if (browser.objectCount === 0) {
+    if (browser.convertedDownloadText !== "") {
+      problems.push("converted download is not empty when no objects were found");
+    }
+  } else if (downloadLines.length !== browser.objectCount) {
+    problems.push("converted download does not have one ID per line");
+  }
+  for (const oid of downloadLines) {
+    if (!/^[0-9a-f]{64}$/.test(oid)) {
+      problems.push("converted download line is not 64 lowercase hex: " + oid);
+    }
   }
   for (const oid of browser.objects) {
     if (!/^[0-9a-f]{64}$/.test(oid)) {

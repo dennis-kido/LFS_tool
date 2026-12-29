@@ -91,7 +91,7 @@ Open the static site locally from the repository root:
 python3 -m http.server 8080
 ```
 
-Then visit http://127.0.0.1:8080/. Choose or drop a customer file to see the detected format, object count, and object list. Download `*.lfs-objects.txt` for the unique SHA-256 IDs, and `*.converted.txt` for the converted document.
+Then visit http://127.0.0.1:8080/. Choose or drop a customer file to see the detected format, object count, and object list. Download `*.lfs-objects.txt` or `*.converted.txt` for the unique SHA-256 IDs, one 64-character lowercase hex ID per line. The converted download does not include CSV headers, paths, sizes, or other source columns.
 
 GitHub Pages publishes this repository from `main` at `/`, so the project URL is the upload page:
 
@@ -106,7 +106,7 @@ python3 -m unittest discover -s tests -v
 node tests/match_cli.js
 ```
 
-`tests/match_cli.js` runs the Python CLI on the sample files and checks that the browser extractor writes the same format, converted TXT, and object listing.
+`tests/match_cli.js` runs the Python CLI on the sample files and checks that the browser extractor reports the same format and object listing. The page's converted TXT download uses that same object listing: unique IDs only, one per line.
 
 ## Out of scope
 
