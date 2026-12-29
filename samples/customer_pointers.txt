@@ -1,0 +1,14 @@
+Customer export of Git LFS pointers to delete
+
+version https://git-lfs.github.com/spec/v1
+oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+size 12044
+
+version https://git-lfs.github.com/spec/v1
+oid sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+size 998812
+
+Duplicate of the first object:
+version https://git-lfs.github.com/spec/v1
+oid sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+size 12044

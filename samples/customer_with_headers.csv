@@ -1,0 +1,5 @@
+path,oid,size,note
+assets/logo.png,sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,12044,duplicate later
+bin/release.zip,sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,998812,keep
+docs/manual.pdf,sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,12044,same object as logo
+media/intro.mp4,0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef,4400123,bare hex oid
