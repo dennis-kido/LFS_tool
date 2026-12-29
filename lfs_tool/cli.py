@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from .detect import UnsupportedFileError
 from .pipeline import process_file
 
 
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         result = process_file(args.input_file, args.output_dir)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, UnsupportedFileError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except (OSError, ValueError) as exc:

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .convert import convert_to_txt
-from .detect import detect_format
+from .detect import check_extension, decode_customer_bytes, detect_format
 from .extract import extract_lfs_objects, objects_to_txt
 
 
@@ -35,13 +35,7 @@ class ProcessResult:
 
 
 def read_customer_file(path: Path) -> str:
-    raw = path.read_bytes()
-    for encoding in ("utf-8-sig", "utf-8", "latin-1"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
+    return decode_customer_bytes(path.read_bytes())
 
 
 def process_file(source: str | Path, output_dir: str | Path | None = None) -> ProcessResult:
@@ -49,8 +43,11 @@ def process_file(source: str | Path, output_dir: str | Path | None = None) -> Pr
     if not source_path.is_file():
         raise FileNotFoundError(f"Customer file not found: {source_path}")
 
+    # Judge the extension by the name given, even when it is a symlink.
+    given_name = Path(source).expanduser().name
+    check_extension(given_name)
     text = read_customer_file(source_path)
-    detected = detect_format(source_path, text)
+    detected = detect_format(given_name, text)
     converted = convert_to_txt(text, detected)
 
     objects = extract_lfs_objects(converted)

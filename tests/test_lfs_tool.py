@@ -36,15 +36,15 @@ class DetectFormatTests(unittest.TestCase):
 
     def test_detects_csv_without_headers(self) -> None:
         path = SAMPLES / "customer_without_headers.csv"
-        self.assertEqual(detect_format("upload.dat", path.read_text()), "csv")
+        self.assertEqual(detect_format("upload.txt", path.read_text()), "csv")
 
     def test_detects_nested_json_object(self) -> None:
         path = SAMPLES / "customer_nested.json"
         self.assertEqual(detect_format(path, path.read_text()), "json")
 
-    def test_detects_json_array_without_extension_hint(self) -> None:
+    def test_detects_json_array_in_txt_file(self) -> None:
         path = SAMPLES / "customer_array.json"
-        self.assertEqual(detect_format("customer-upload", path.read_text()), "json")
+        self.assertEqual(detect_format("customer-upload.txt", path.read_text()), "json")
 
     def test_detects_ndjson_as_json(self) -> None:
         path = SAMPLES / "customer_ndjson.json"
