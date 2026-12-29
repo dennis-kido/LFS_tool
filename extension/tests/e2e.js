@@ -1,0 +1,309 @@
+// End-to-end tests: loads the extension in Chromium against the local mock.
+// Usage: node e2e.js [--full] [--screenshot=path]
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { chromium } = require('playwright');
+const { createMock, fakeId, BASE } = require('./mock-server');
+
+const FULL = process.argv.includes('--full');
+const SHOT = (process.argv.find((a) => a.startsWith('--screenshot=')) || '').split('=')[1];
+
+// The shipped extension only talks to admin.github.com. Tests load a temporary
+// copy pointed at the mock, with lower pacing floors so long runs finish quickly.
+function testCopy(dir, origin) {
+  const src = path.join(__dirname, '..');
+  for (const f of fs.readdirSync(src)) if (fs.statSync(path.join(src, f)).isFile()) fs.copyFileSync(path.join(src, f), path.join(dir, f));
+  const patch = (f, a, b) => {
+    const p = path.join(dir, f);
+    const s = fs.readFileSync(p, 'utf8');
+    assert.ok(s.includes(a), `patch target missing in ${f}: ${a}`);
+    fs.writeFileSync(p, s.replace(a, b));
+  };
+  patch('manifest.json', 'https://admin.github.com/*', 'http://127.0.0.1/*');
+  patch('core.js', "const ORIGIN = 'https://admin.github.com';", `const ORIGIN = '${origin}';`);
+  patch('core.js', 'delayBetweenObjectsMs: [500,', 'delayBetweenObjectsMs: [0,');
+  patch('core.js', 'delayBetweenActionsMs: [200,', 'delayBetweenActionsMs: [0,');
+  patch('core.js', 'settleMs: [100,', 'settleMs: [0,');
+  patch('core.js', 'retryDelayMs: [1000,', 'retryDelayMs: [0,');
+}
+
+const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, settleMs: 20, retryDelayMs: 50, deleteTimeoutMs: 4000, pageTimeoutMs: 8000 } };
+
+(async () => {
+  const mock = createMock();
+  await new Promise((r) => mock.server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${mock.server.address().port}`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lfsx-'));
+  const ext = path.join(tmp, 'ext');
+  fs.mkdirSync(ext);
+  testCopy(ext, origin);
+
+  const context = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
+    channel: 'chromium', headless: true, viewport: { width: 1100, height: 900 }, acceptDownloads: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'],
+  });
+  let failures = 0;
+  try {
+    const sw = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
+    const extId = new URL(sw.url()).host;
+    const app = await context.newPage();
+    const pageErrors = [];
+    app.on('pageerror', (e) => pageErrors.push(e.message));
+    await app.goto(`chrome-extension://${extId}/app.html`);
+
+    const getRun = () => app.evaluate(async () => (await chrome.storage.local.get('run')).run);
+    const setConfig = (config) => app.evaluate((c) => chrome.runtime.sendMessage({ type: 'saveConfig', config: c }), config);
+    const until = async (pred, ms = 30000) => {
+      const end = Date.now() + ms;
+      for (;;) {
+        const r = await getRun();
+        if (r && pred(r)) return r;
+        if (Date.now() > end) throw new Error(`timeout waiting; run=${JSON.stringify(r && { s: r.status, i: r.index, step: r.step, m: r.message })}`);
+        await new Promise((res) => setTimeout(res, 100));
+      }
+    };
+    const settled = (ms) => until((r) => r.status !== 'running', ms);
+    const statuses = (r) => r.results.map((x) => x.status);
+
+    async function fresh(opts, config = FAST) {
+      const r = await getRun();
+      if (r) {
+        await app.evaluate(async () => {
+          await chrome.runtime.sendMessage({ type: 'stop' });
+          for (let i = 0; i < 100; i++) {
+            if ((await chrome.runtime.sendMessage({ type: 'clear' })).ok) break;
+            await new Promise((res) => setTimeout(res, 100));
+          }
+        });
+      }
+      for (const p of context.pages()) if (p !== app && p.url().startsWith('http')) await p.close();
+      mock.reset(opts);
+      assert.equal((await setConfig(config)).ok, true);
+      await app.reload();
+      await app.fill('#org', 'example-org');
+      await app.fill('#repo', 'example-repo');
+    }
+    async function begin(ids, mode = 'delete') {
+      await app.fill('#ids', ids.join('\n'));
+      await app.check(`input[value="${mode}"]`);
+      await app.click('#start');
+      if (mode === 'delete') {
+        assert.equal(await app.textContent('#c-repo'), 'example-org/example-repo');
+        assert.match(await app.textContent('#c-count'), new RegExp(`^${ids.length} LFS object`));
+        await app.check('#c-check');
+        await app.click('#c-ok');
+      }
+      await until(() => true);
+    }
+    async function test(name, fn) {
+      const t = Date.now();
+      try {
+        await fn();
+        assert.deepEqual(mock.forbidden, [], 'forbidden control was used');
+        console.log(`ok   ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`);
+      } catch (e) {
+        failures++;
+        console.log(`FAIL ${name}\n${e.stack}\nlog: ${mock.log.slice(-8).join('\n')}`);
+      }
+    }
+
+    await test('rejects invalid input and requires confirmation', async () => {
+      await fresh();
+      const id = mock.add(1);
+      await app.fill('#ids', `sha256:${id}`);
+      assert.ok(await app.isDisabled('#start'));
+      assert.match(await app.textContent('#idinfo'), /line 1/);
+      await app.setInputFiles('#file', { name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from(id) });
+      assert.match(await app.textContent('#error'), /Only .txt/);
+      await app.setInputFiles('#file', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('oid,size\n') });
+      await app.waitForFunction(() => /rejected/.test(document.getElementById('error').textContent));
+      await app.setInputFiles('#file', { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from(`${id}\n`) });
+      await app.waitForSelector('#start:enabled');
+      await app.check('input[value="delete"]');
+      await app.click('#start');
+      assert.ok(await app.isDisabled('#c-ok'));
+      await app.click('#c-cancel');
+      const r = await app.evaluate((t) => chrome.runtime.sendMessage({ type: 'start', org: 'example-org', repo: 'example-repo', text: t, mode: 'delete' }), id);
+      assert.equal(r.ok, false);
+      assert.equal(await getRun(), undefined);
+      assert.equal(mock.log.length, 0);
+    });
+
+    await test('dry run only searches', async () => {
+      await fresh();
+      const ids = [mock.add(1), mock.add(2, 'Archived'), fakeId('missing')];
+      await begin(ids, 'dry');
+      const r = await settled();
+      assert.equal(r.status, 'completed', r.message);
+      assert.deepEqual(statuses(r), ['found', 'already_deleted', 'not_found']);
+      assert.ok(mock.log.every((l) => l.startsWith('GET')));
+      assert.match(await app.textContent('#message'), /Run complete/);
+    });
+
+    for (const [confirm, layout] of [['none', 'list'], ['native', 'list'], ['native', 'table'], ['modal', 'list'], ['details', 'list'], ['ajax', 'list']]) {
+      await test(`deletes and verifies (${confirm}, ${layout})`, async () => {
+        await fresh({ confirm, layout, missing: 'flash' });
+        const ids = [mock.add(1), mock.add(2, 'Archived'), fakeId('missing'), mock.add(3)];
+        await begin(ids);
+        const r = await settled(45000);
+        assert.equal(r.status, 'completed', r.message);
+        assert.deepEqual(statuses(r), ['deleted', 'already_deleted', 'not_found', 'deleted']);
+        assert.deepEqual(mock.deletes, [ids[0], ids[3]]);
+        const after = mock.log.slice(mock.log.indexOf(`POST ${BASE}/${ids[0]}/archive`));
+        assert.ok(after.includes(`GET ${BASE}?oid=${ids[0]}`), 'searched again to verify');
+      });
+    }
+
+    const halts = [
+      ['unknown state', {}, (m) => m.add(1, 'Pending'), /Unexpected object state/, 0],
+      ['unrecognised empty result', { missing: 'empty' }, () => fakeId('missing'), /not found/, 0],
+      ['different object returned', {}, (m) => m.add(1, 'Available', 'wrongid'), /other objects/, 0],
+      ['forbidden form target', {}, (m) => m.add(1, 'Available', 'badtarget'), /forbidden action/, 0],
+      ['dangerous confirmation', {}, (m) => m.add(1, 'Available', 'badconfirm'), /confirmation mentions/, 0],
+      ['dialog asking for input', { confirm: 'modal-input' }, (m) => m.add(1), /asks for input/, 0],
+      ['object still Available', {}, (m) => m.add(1, 'Available', 'noop'), /still Available.*Something went wrong/, 1],
+      ['unexpected page after delete', {}, (m) => m.add(1, 'Available', 'elsewhere'), /Unexpected page/, 1],
+      ['login redirect', { redirect: '/login' }, (m) => m.add(1), /login/, 0],
+      ['off-site redirect', { redirect: `${origin.replace('127.0.0.1', 'localhost')}/login` }, (m) => m.add(1), /left/, 0],
+      ['other repository', { redirect: '/stafftools/repositories/example-org/other/large_files' }, (m) => m.add(1), /Unexpected page/, 0],
+      ['repeated errors', { failures: 10 }, (m) => m.add(1), /3 consecutive/, 0],
+    ];
+    for (const [name, opts, make, re, deletes] of halts) {
+      await test(`halts on ${name}`, async () => {
+        await fresh(opts);
+        await begin([make(mock), mock.add(99)]);
+        const r = await settled();
+        assert.equal(r.status, 'halted');
+        assert.match(r.message, re);
+        assert.equal(r.index, 0);
+        assert.equal(mock.deletes.length, deletes);
+        assert.ok(!mock.log.some((l) => l.includes(fakeId(99))));
+      });
+    }
+
+    await test('recovers from a transient error', async () => {
+      await fresh({ failures: 1 });
+      await begin([mock.add(1)]);
+      const r = await settled();
+      assert.deepEqual(statuses(r), ['deleted']);
+    });
+
+    await test('resume verifies an interrupted delete without clicking again', async () => {
+      await fresh();
+      const id = mock.add(1, 'Available', 'elsewhere');
+      await begin([id, mock.add(2)]);
+      const r = await settled();
+      assert.equal(r.issue.status, 'unverified');
+      await app.click('#resume');
+      await until((x) => x.status === 'running' || x.status === 'completed');
+      const done = await settled();
+      assert.deepEqual(statuses(done), ['deleted', 'deleted']);
+      assert.equal(mock.deletes.length, 2);
+    });
+
+    await test('pause, resume, stop and CSV download', async () => {
+      await fresh({}, { timing: { ...FAST.timing, delayBetweenObjectsMs: 300 } });
+      const ids = [1, 2, 3, 4, 5, 6].map((n) => mock.add(n));
+      await begin(ids);
+      await until((r) => r.index >= 1);
+      await app.click('#pause');
+      const p = await settled();
+      assert.equal(p.status, 'paused');
+      const n = mock.log.length;
+      await new Promise((res) => setTimeout(res, 800));
+      assert.equal(mock.log.length, n);
+      await app.reload();
+      await app.click('#resume');
+      await until((r) => r.index > p.index);
+      await app.click('#stop');
+      const s = await settled();
+      assert.equal(s.status, 'stopped');
+      assert.ok(s.index < 6);
+      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
+      const csv = fs.readFileSync(await dl.path(), 'utf8').trim().split('\r\n');
+      assert.equal(csv.length, 7);
+      assert.match(csv[1], /,deleted,Available,Archived,/);
+      assert.match(csv[6], /,pending,/);
+      await app.click('#clear');
+      await app.waitForSelector('#setup');
+    });
+
+    await test('a run cut off by a restart comes back paused', async () => {
+      await fresh();
+      const id = mock.add(1, 'Archived');
+      await app.evaluate(async (oid) => {
+        await chrome.storage.local.set({ run: { org: 'example-org', repo: 'example-repo', mode: 'delete', confirmed: true, ids: [oid], index: 0, results: [], inflight: { id: oid, before: 'Available' }, status: 'running', tabId: 1, startedAt: new Date().toISOString() } });
+      }, id);
+      const cdp = await context.newCDPSession(app);
+      const { targetInfos } = await cdp.send('Target.getTargets');
+      const target = targetInfos.find((t) => t.type === 'service_worker' && t.url.includes(extId));
+      await cdp.send('Target.closeTarget', { targetId: target.targetId });
+      await new Promise((res) => setTimeout(res, 500));
+      await app.evaluate(() => chrome.runtime.sendMessage({ type: 'ping' }));
+      const r = await until((x) => x.status === 'paused', 5000);
+      assert.equal(r.issue.status, 'unverified');
+      assert.equal(mock.log.length, 0);
+      await app.click('#resume');
+      await until((x) => x.status === 'completed');
+    });
+
+    await test('custom selectors from the settings panel', async () => {
+      await fresh();
+      await app.click('#settings summary');
+      await app.fill('#config', JSON.stringify({ selectors: { objectRow: '[[' } }));
+      await app.click('#save-config');
+      assert.match(await app.textContent('#config-info'), /Invalid selector/);
+      await app.fill('#config', JSON.stringify({ ...FAST, selectors: { objectsPanel: '.Box:has(ul)', objectRow: 'li', objectId: 'code', objectState: '.Label', deleteButton: '.btn-danger' } }));
+      await app.click('#save-config');
+      await app.waitForFunction(() => document.getElementById('config-info').textContent === 'Saved.');
+      await begin([mock.add(1), mock.add(2, 'Archived')]);
+      const r = await settled();
+      assert.deepEqual(statuses(r), ['deleted', 'already_deleted'], r.message);
+    });
+
+    await test('in-page (Turbo-style) search updates', async () => {
+      await fresh({ turbo: true });
+      await begin([mock.add(1), fakeId('missing'), mock.add(2)]);
+      const r = await settled(45000);
+      assert.deepEqual(statuses(r), ['deleted', 'not_found', 'deleted'], r.message);
+    });
+
+    if (FULL || SHOT) {
+      await test('400-object run', async () => {
+        await fresh({ confirm: 'native' });
+        const ids = [];
+        const expect = [];
+        for (let i = 0; i < 420; i++) {
+          if (i % 20 === 7) { ids.push(mock.add(i, 'Archived')); expect.push('already_deleted'); }
+          else if (i % 25 === 11) { ids.push(fakeId(i)); expect.push('not_found'); }
+          else { ids.push(mock.add(i)); expect.push('deleted'); }
+        }
+        await app.setInputFiles('#file', { name: 'ids.txt', mimeType: 'text/plain', buffer: Buffer.from(ids.join('\n') + '\n') });
+        await app.waitForSelector('#start:enabled');
+        await app.check('input[value="delete"]');
+        await app.click('#start');
+        await app.check('#c-check');
+        await app.click('#c-ok');
+        if (SHOT) {
+          await until((r) => r.index >= 137 && r.step === 'Verifying', 600000);
+          await app.screenshot({ path: SHOT });
+          if (!FULL) { await app.click('#stop'); await settled(); return; }
+        }
+        const r = await settled(1800000);
+        assert.equal(r.status, 'completed', r.message);
+        assert.deepEqual(statuses(r), expect);
+        assert.equal(mock.deletes.length, expect.filter((x) => x === 'deleted').length);
+        assert.equal(new Set(mock.deletes).size, mock.deletes.length);
+      });
+    }
+    await test('no errors in the control page', async () => assert.deepEqual(pageErrors, []));
+  } finally {
+    await context.close();
+    mock.server.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  process.exit(failures ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -1,0 +1,206 @@
+'use strict';
+const C = window.LfsCore;
+const $ = (id) => document.getElementById(id);
+let current = null;
+let busy = false;
+let pace = null;
+
+const send = async (msg) => {
+  try { return (await chrome.runtime.sendMessage(msg)) || { ok: false, error: 'No response from the extension.' }; }
+  catch (e) { return { ok: false, error: e.message }; }
+};
+function showError(text) {
+  $('error').textContent = text || '';
+  $('error').hidden = !text;
+}
+async function act(msg) {
+  showError('');
+  const r = await send(msg);
+  if (!r.ok) showError(r.error);
+  return r;
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const mode = () => document.querySelector('input[name="mode"]:checked').value;
+
+function validate() {
+  const text = $('ids').value;
+  const parsed = C.parseIds(text);
+  const repo = C.validateRepo($('org').value, $('repo').value);
+  const info = $('idinfo');
+  info.classList.toggle('bad', !!text.trim() && !parsed.ok);
+  info.textContent = !text.trim() ? '' : parsed.ok
+    ? `${plural(parsed.ids.length, 'object ID')}${parsed.duplicates ? ` (${plural(parsed.duplicates, 'duplicate')} ignored)` : ''}`
+    : parsed.error;
+  const repoBad = !repo.ok && !!$('org').value.trim() && !!$('repo').value.trim();
+  $('repoinfo').hidden = !repoBad;
+  $('repoinfo').textContent = repoBad ? repo.error : '';
+  const del = mode() === 'delete';
+  $('start').textContent = del ? 'Review and delete…' : 'Start dry run';
+  $('start').className = del ? 'danger solid' : 'primary';
+  $('start').disabled = busy || !parsed.ok || !repo.ok;
+  return { parsed, repo, text };
+}
+
+['org', 'repo', 'ids'].forEach((id) => $(id).addEventListener('input', validate));
+document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', validate));
+
+$('upload').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  showError('');
+  $('ids').value = '';
+  validate();
+  if (!/\.txt$/i.test(f.name)) return showError('Only .txt files are accepted.');
+  if (f.size > C.MAX_INPUT_BYTES) return showError('That file is larger than 1 MB.');
+  const text = await f.text();
+  const parsed = C.parseIds(text);
+  if (!parsed.ok) return showError(`${f.name} was rejected. ${parsed.error}`);
+  $('ids').value = text;
+  validate();
+});
+
+function askConfirm(repo, count) {
+  const d = $('confirm');
+  $('c-count').textContent = plural(count, 'LFS object');
+  $('c-repo').textContent = repo;
+  $('c-ok').textContent = `Delete ${plural(count, 'object')}`;
+  $('c-check').checked = false;
+  $('c-ok').disabled = true;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok' && $('c-check').checked), { once: true }));
+}
+$('c-check').addEventListener('change', () => { $('c-ok').disabled = !$('c-check').checked; });
+
+$('setup').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { parsed, repo, text } = validate();
+  if (!parsed.ok || !repo.ok || busy) return;
+  const msg = { type: 'start', org: repo.org, repo: repo.repo, text, mode: mode() };
+  if (msg.mode === 'delete') {
+    const name = `${repo.org}/${repo.repo}`;
+    if (!(await askConfirm(name, parsed.ids.length))) return;
+    msg.confirm = { repo: name, count: parsed.ids.length };
+  }
+  busy = true;
+  validate();
+  await act(msg);
+  busy = false;
+  validate();
+});
+
+for (const [id, type] of [['pause', 'pause'], ['resume', 'resume'], ['stop', 'stop'], ['show', 'showTab'], ['clear', 'clear']]) {
+  $(id).addEventListener('click', () => act({ type }));
+}
+
+$('download').addEventListener('click', () => {
+  if (!current) return;
+  const url = URL.createObjectURL(new Blob([C.toCsv(current)], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `lfs-${current.mode}-${current.org}-${current.repo}-${current.startedAt.replace(/[:.]/g, '-')}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+});
+
+function el(tag, text, cls) {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+}
+
+function eta(run, s) {
+  if (run.status !== 'running') { pace = null; return ''; }
+  if (!pace || pace.key !== run.startedAt) pace = { key: run.startedAt, t: Date.now(), n: s.done };
+  const k = s.done - pace.n;
+  if (k < 2) return '';
+  const secs = Math.round(((Date.now() - pace.t) / k) * (s.total - s.done) / 1000);
+  return secs < 60 ? `about ${secs}s left` : `about ${Math.ceil(secs / 60)} min left`;
+}
+
+function render(run) {
+  current = run || null;
+  $('setup').hidden = !!run;
+  $('progress').hidden = !run;
+  if (!run) {
+    document.title = 'LFS Object Deleter';
+    document.querySelector('input[name="mode"][value="dry"]').checked = true;
+    validate();
+    return;
+  }
+  const s = C.summarize(run);
+  const st = run.status;
+  document.title = `${s.done}/${s.total} · LFS Object Deleter`;
+  $('run-title').textContent = `${run.org}/${run.repo}`;
+  $('run-meta').textContent = `${run.mode === 'delete' ? 'Delete mode' : 'Dry run'} · started ${new Date(run.startedAt).toLocaleString()}`;
+  $('run-status').textContent = st === 'halted' ? 'Stopped on a problem' : st;
+  $('run-status').className = `pill ${st}`;
+  $('bar').max = s.total;
+  $('bar').value = s.done;
+  $('count').textContent = `${s.done} of ${s.total} processed (${Math.floor((100 * s.done) / s.total)}%)`;
+  $('eta').textContent = eta(run, s);
+  const id = run.ids[run.index];
+  $('current').textContent = st === 'running' && id ? `${run.step || 'Waiting'}: ${id}` : st !== 'completed' && id ? `Next: ${id}` : '';
+
+  let msg = run.message || '';
+  if (st === 'completed') msg = `Run complete. All ${plural(s.total, 'object')} were processed.`;
+  if (st === 'halted') msg = `Run stopped: ${msg}`;
+  if ((st === 'halted' || st === 'paused') && run.inflight) msg += ' Resuming searches this object again and deletes it if it is still Available.';
+  $('message').textContent = msg;
+  $('message').hidden = !msg;
+  $('message').className = `banner ${st === 'completed' ? 'ok' : st === 'halted' ? 'error' : 'warn'}`;
+
+  const keys = [run.mode === 'delete' ? 'deleted' : 'found', 'already_deleted', 'not_found', 'pending'];
+  for (const k of ['error', 'unverified']) if (s.counts[k]) keys.push(k);
+  $('stats').replaceChildren(...keys.map((k) => {
+    const d = el('div');
+    d.dataset.key = k;
+    d.append(el('dt', C.RESULT_LABELS[k]), el('dd', String(s.counts[k])));
+    return d;
+  }));
+
+  $('pause').hidden = st !== 'running';
+  $('resume').hidden = !(st === 'paused' || st === 'halted');
+  $('stop').hidden = !['running', 'paused', 'halted'].includes(st);
+  $('clear').hidden = !['completed', 'stopped'].includes(st);
+
+  const rows = run.results.map((r, i) => [i + 1, r]);
+  if (run.issue) rows.push([run.index + 1, run.issue]);
+  $('results').replaceChildren(...rows.slice(-50).reverse().map(([n, r]) => {
+    const tr = el('tr');
+    tr.append(el('td', String(n)), el('td', r.id, 'id'), el('td', C.RESULT_LABELS[r.status], `res r-${r.status}`), el('td', r.detail));
+    return tr;
+  }));
+}
+
+async function loadSettings() {
+  const m = C.mergeConfig((await chrome.storage.local.get('config')).config);
+  $('config').value = JSON.stringify(m.ok ? m.config : C.DEFAULT_CONFIG, null, 2);
+}
+$('save-config').addEventListener('click', async () => {
+  let cfg;
+  try { cfg = JSON.parse($('config').value); } catch (e) { $('config-info').textContent = `Invalid JSON: ${e.message}`; return; }
+  const m = C.mergeConfig(cfg);
+  if (!m.ok) { $('config-info').textContent = m.error; return; }
+  for (const [k, sel] of Object.entries(m.config.selectors)) {
+    try { if (sel) document.querySelector(sel); } catch (e) { $('config-info').textContent = `Invalid selector in selectors.${k}.`; return; }
+  }
+  const r = await send({ type: 'saveConfig', config: cfg });
+  $('config-info').textContent = r.ok ? 'Saved.' : r.error;
+});
+$('reset-config').addEventListener('click', async () => {
+  const r = await send({ type: 'saveConfig', config: {} });
+  $('config-info').textContent = r.ok ? 'Defaults restored.' : r.error;
+  if (r.ok) loadSettings();
+});
+
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === 'local' && ch.run) render(ch.run.newValue);
+});
+chrome.storage.local.get('run').then((d) => render(d.run));
+loadSettings();

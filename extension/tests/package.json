@@ -1,0 +1,12 @@
+{
+  "name": "lfs-extension-tests",
+  "private": true,
+  "scripts": {
+    "unit": "node --test unit.test.js",
+    "e2e": "node e2e.js",
+    "e2e:full": "node e2e.js --full"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

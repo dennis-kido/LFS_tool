@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LFS Object Deleter</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>LFS Object Deleter</h1>
+    <p class="muted">Searches and deletes Git LFS objects one at a time on the stafftools large_files page, using your signed-in session.</p>
+  </header>
+
+  <p id="error" class="banner error" role="alert" hidden></p>
+
+  <form id="setup" class="card" autocomplete="off">
+    <div class="grid2">
+      <label>Organisation<input id="org" required spellcheck="false" placeholder="octo-org"></label>
+      <label>Repository<input id="repo" required spellcheck="false" placeholder="octo-repo"></label>
+    </div>
+    <p id="repoinfo" class="bad" aria-live="polite" hidden></p>
+    <label for="ids">Object IDs</label>
+    <textarea id="ids" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>
+    <div class="row">
+      <button type="button" id="upload">Upload .txt file</button><input id="file" type="file" accept=".txt,text/plain" hidden>
+      <span id="idinfo" class="muted" aria-live="polite"></span>
+    </div>
+    <fieldset>
+      <legend>Mode</legend>
+      <label class="choice"><input type="radio" name="mode" value="dry" checked> <span><b>Dry run</b> — search only, delete nothing</span></label>
+      <label class="choice"><input type="radio" name="mode" value="delete"> <span><b>Delete</b> — delete every Available object in the list</span></label>
+    </fieldset>
+    <button id="start" type="submit" class="primary" disabled>Start dry run</button>
+  </form>
+
+  <section id="progress" class="card" hidden>
+    <div class="row between">
+      <div>
+        <h2 id="run-title"></h2>
+        <p id="run-meta" class="muted"></p>
+      </div>
+      <span id="run-status" class="pill"></span>
+    </div>
+    <progress id="bar" max="1" value="0"></progress>
+    <div class="row between">
+      <strong id="count"></strong>
+      <span id="eta" class="muted"></span>
+    </div>
+    <p id="current" class="mono muted"></p>
+    <p id="message" class="banner" role="status" hidden></p>
+    <dl id="stats" class="stats"></dl>
+    <div class="row">
+      <button id="pause">Pause</button>
+      <button id="resume" class="primary">Resume</button>
+      <button id="stop" class="danger">Stop</button>
+      <button id="download">Download results (CSV)</button>
+      <button id="show">View stafftools tab</button>
+      <button id="clear">New run</button>
+    </div>
+    <h3>Recent results</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>#</th><th>Object ID</th><th>Result</th><th>Detail</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="card" id="settings">
+    <summary>Advanced settings (selectors, text, timing)</summary>
+    <p class="muted">Edit as JSON. Changes apply to the next run or when a paused run resumes. The Delete label, the Available and Archived states, and the blocked actions are fixed.</p>
+    <textarea id="config" rows="16" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="save-config">Save settings</button>
+      <button id="reset-config">Reset to defaults</button>
+      <span id="config-info" class="muted" aria-live="polite"></span>
+    </div>
+  </details>
+
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2>Confirm deletion</h2>
+      <p>This will delete up to <strong id="c-count"></strong> from <strong id="c-repo"></strong> on stafftools.</p>
+      <label class="choice"><input type="checkbox" id="c-check"> <span>I checked the repository and the number of objects.</span></label>
+      <div class="row end">
+        <button value="cancel" id="c-cancel" autofocus>Cancel</button>
+        <button value="ok" id="c-ok" class="danger solid" disabled>Delete</button>
+      </div>
+    </form>
+  </dialog>
+</main>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

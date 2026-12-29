@@ -7,3 +7,5 @@ venv/
 *.egg-info/
 .pytest_cache/
 _site/
+node_modules
+extension/tests/package-lock.json

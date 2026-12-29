@@ -1,0 +1,272 @@
+// Shared logic for the service worker, the control page, injected page scripts and unit tests.
+(function (root) {
+  'use strict';
+  if (root.LfsCore) return;
+
+  // Fixed safety rules. These cannot be changed from settings.
+  const ORIGIN = 'https://admin.github.com';
+  const STATE_AVAILABLE = 'Available';
+  const STATE_ARCHIVED = 'Archived';
+  const DELETE_LABEL = 'Delete';
+  const ID_RE = /^[0-9a-f]{64}$/;
+  const MAX_IDS = 5000;
+  const MAX_INPUT_BYTES = 1024 * 1024;
+
+  const FORBIDDEN_ACTION_RE = /purge|restore|disable|rebuild|default|destroy[\s_-]*all|nuke|wipe/i;
+  const FORBIDDEN_CONFIRM_RE = new RegExp(
+    [
+      '\\b(purg\\w*|restor\\w*|disabl\\w*|rebuild\\w*|bulk|entire|every\\w*|multiple|several|mass)\\b',
+      '\\b(delet|remov|archiv|destroy)\\w*\\s+all\\b',
+      '\\ball\\s+(of\\s+)?(the\\s+|these\\s+|this\\s+)?(\\d+\\s+)?(git\\s+)?(lfs|objects?|files?|data|large)\\b',
+      '\\b(delet|remov|archiv)\\w*\\s+(this\\s+|the\\s+)?(repository|repo|account|user|organi[sz]ation)\\b',
+    ].join('|'),
+    'i'
+  );
+  // Reassurance such as "it can be restored later" does not make a prompt a restore action.
+  const BENIGN_CONFIRM_RE = /\b(can|could|may|able to)\s+(still\s+|always\s+)?(be\s+)?(later\s+)?restor\w*|\brestor\w*\s+(it\s+|this\s+\w+\s+|the\s+\w+\s+)?(later|at any time|afterwards?)\b/gi;
+  const LOGIN_PATH_RE = /(^|\/)(login|log_in|signin|sign_in|sign-in|log-in|logout|session|sessions|auth|oauth|sso|saml|sudo|reauth|two-factor|2fa)(\/|$|\.)/i;
+
+  const DEFAULT_CONFIG = {
+    selectors: {
+      searchInput: 'input[placeholder="Object ID" i]',
+      searchButton: '',
+      objectsPanel: '',
+      objectRow: '',
+      objectId: '',
+      objectState: '',
+      deleteButton: '',
+      flash: '.flash, .js-flash-alert, .Banner, [role="alert"], [role="status"]',
+      errorFlash: '.flash-error, .flash-warn, .Banner--error, .Banner--warning, .alert-danger, .alert-error',
+      dialog: 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], details[open] details-menu, details[open] details-dialog, details[open] .SelectMenu-modal, details[open] .dropdown-menu, .Overlay, .Box-overlay, .modal.show, .modal.in',
+      confirmButton: '',
+    },
+    text: {
+      searchButton: 'Search',
+      stateLabel: 'State',
+      successFlash: 'File was archived successfully',
+      confirmButtons: [
+        'Delete', 'Delete object', 'Delete file', 'Delete LFS object', 'Delete this object', 'Delete this file',
+        'Archive', 'Archive object', 'Archive file', 'Confirm', 'Confirm delete', 'Confirm deletion',
+        'OK', 'Okay', 'Yes', 'Yes, delete', 'Yes, delete it', 'I understand, delete this object',
+      ],
+      notFound: [
+        'not found', 'no object', 'no lfs object', 'no git lfs object', 'no large file', 'no file',
+        'no result', 'no match', 'nothing found', 'does not exist', "doesn't exist", 'could not find',
+        "couldn't find", "can't find", 'cannot find', 'unable to find', 'could not be found',
+        "couldn't be found", 'no such',
+      ],
+    },
+    timing: {
+      delayBetweenObjectsMs: 1500,
+      delayBetweenActionsMs: 500,
+      settleMs: 400,
+      pageTimeoutMs: 20000,
+      deleteTimeoutMs: 10000,
+      retryDelayMs: 5000,
+    },
+    limits: {
+      maxConsecutiveErrors: 3,
+      verifyAttempts: 2,
+    },
+    emptyResultIsNotFound: false,
+  };
+
+  const RANGES = {
+    delayBetweenObjectsMs: [500, 20000],
+    delayBetweenActionsMs: [200, 10000],
+    settleMs: [100, 5000],
+    pageTimeoutMs: [3000, 60000],
+    deleteTimeoutMs: [2000, 60000],
+    retryDelayMs: [1000, 25000],
+    maxConsecutiveErrors: [1, 10],
+    verifyAttempts: [1, 5],
+  };
+
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const norm = (s) => String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const lower = (s) => norm(s).toLowerCase();
+
+  function isForbiddenAction(s) {
+    return FORBIDDEN_ACTION_RE.test(String(s || ''));
+  }
+
+  function findIds(s) {
+    return (String(s || '').match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi) || []).map((x) => x.toLowerCase());
+  }
+
+  // Returns '' when a confirmation message is acceptable, otherwise the reason to refuse it.
+  function confirmProblem(message, id) {
+    const text = norm(message);
+    const bad = text.replace(BENIGN_CONFIRM_RE, ' ').match(FORBIDDEN_CONFIRM_RE);
+    if (bad) return `confirmation mentions "${bad[0]}"`;
+    const other = findIds(text).find((x) => x !== id);
+    if (other) return 'confirmation mentions a different object ID';
+    return '';
+  }
+
+  function parseIds(input) {
+    const text = String(input == null ? '' : input).replace(/^\uFEFF/, '');
+    if (text.length > MAX_INPUT_BYTES) return { ok: false, error: 'Input is larger than 1 MB.' };
+    const lines = text.split(/\r\n|\n|\r/);
+    const seen = new Set();
+    const ids = [];
+    const bad = [];
+    let duplicates = 0;
+    lines.forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      if (!ID_RE.test(line)) {
+        bad.push({ n: i + 1, line });
+        return;
+      }
+      if (seen.has(line)) duplicates++;
+      else {
+        seen.add(line);
+        ids.push(line);
+      }
+    });
+    if (bad.length) {
+      const sample = bad[0].line.length > 80 ? bad[0].line.slice(0, 80) + '…' : bad[0].line;
+      return {
+        ok: false,
+        error: `${bad.length} line(s) are not a bare 64-character lowercase SHA-256 ID. First problem on line ${bad[0].n}: "${sample}". Use the object ID list produced by LFS_tool.`,
+      };
+    }
+    if (!ids.length) return { ok: false, error: 'No object IDs provided.' };
+    if (ids.length > MAX_IDS) return { ok: false, error: `Too many object IDs (${ids.length}). The limit is ${MAX_IDS} per run.` };
+    return { ok: true, ids, duplicates };
+  }
+
+  function validateRepo(org, repo) {
+    org = String(org || '').trim();
+    repo = String(repo || '').trim();
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,99})$/.test(org)) return { ok: false, error: 'Enter a valid organisation or owner name.' };
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(repo) || repo === '.' || repo === '..') return { ok: false, error: 'Enter a valid repository name.' };
+    return { ok: true, org, repo };
+  }
+
+  function repoPath(org, repo) {
+    return `/stafftools/repositories/${org}/${repo}`;
+  }
+  function pageUrl(org, repo, id) {
+    return `${ORIGIN}${repoPath(org, repo)}/large_files${id ? `?oid=${id}` : ''}`;
+  }
+
+  // Classify a URL relative to the expected repository page.
+  function checkUrl(href, org, repo) {
+    if (!href) return { ok: false, kind: 'offsite', reason: 'The tab left admin.github.com (possibly a login redirect).' };
+    let u;
+    try { u = new URL(href); } catch (e) { return { ok: false, kind: 'unexpected', reason: 'Unreadable tab URL.' }; }
+    if (u.origin !== ORIGIN) return { ok: false, kind: 'offsite', reason: `The tab left ${new URL(ORIGIN).host} (possibly a login redirect).` };
+    const path = u.pathname.replace(/\/+$/, '').toLowerCase();
+    const expected = `${repoPath(org, repo)}/large_files`.toLowerCase();
+    if (path !== expected) {
+      if (LOGIN_PATH_RE.test(path)) return { ok: false, kind: 'login', reason: `Redirected to a login or re-authentication page (${u.pathname}).` };
+      return { ok: false, kind: 'unexpected', reason: `Unexpected page: ${u.pathname}` };
+    }
+    const oids = u.searchParams.getAll('oid');
+    if (oids.length > 1) return { ok: false, kind: 'unexpected', reason: 'The URL has more than one oid parameter.' };
+    return { ok: true, oid: oids.length ? oids[0] : null };
+  }
+
+  // Check where a Delete control would submit. Returns '' if acceptable.
+  function targetProblem(target, org, repo, id) {
+    let u;
+    try { u = new URL(target); } catch (e) { return 'Delete control has an unreadable target URL'; }
+    if (u.origin !== ORIGIN) return 'Delete control targets another site';
+    let path;
+    try { path = decodeURIComponent(u.pathname + u.search); } catch (e) { return 'Delete control has an unreadable target URL'; }
+    const prefix = repoPath(org, repo).toLowerCase() + '/';
+    if (!path.toLowerCase().startsWith(prefix)) return `Delete control targets a URL outside this repository (${u.pathname})`;
+    const rest = path.slice(prefix.length);
+    if (isForbiddenAction(rest) || /(^|[\/_.=&-])(all|bulk|mass)([\/_.=&-]|$)/i.test(rest)) return `Delete control targets a forbidden action (${u.pathname})`;
+    if (findIds(rest).some((x) => x !== id)) return 'Delete control targets a different object ID';
+    return '';
+  }
+
+  function mergeConfig(overrides) {
+    const cfg = clone(DEFAULT_CONFIG);
+    const errors = [];
+    if (overrides == null) return { ok: true, config: cfg };
+    if (typeof overrides !== 'object' || Array.isArray(overrides)) return { ok: false, error: 'Settings must be a JSON object.' };
+    for (const [group, value] of Object.entries(overrides)) {
+      if (!Object.prototype.hasOwnProperty.call(cfg, group)) { errors.push(`Unknown setting "${group}".`); continue; }
+      if (typeof cfg[group] === 'boolean') {
+        if (typeof value !== 'boolean') errors.push(`${group} must be true or false.`);
+        else cfg[group] = value;
+        continue;
+      }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) { errors.push(`${group} must be an object.`); continue; }
+      for (const [key, v] of Object.entries(value)) {
+        const name = `${group}.${key}`;
+        if (!Object.prototype.hasOwnProperty.call(cfg[group], key)) { errors.push(`Unknown setting "${name}".`); continue; }
+        const def = cfg[group][key];
+        if (typeof def === 'number') {
+          const [min, max] = RANGES[key];
+          if (!Number.isInteger(v) || v < min || v > max) errors.push(`${name} must be a whole number from ${min} to ${max}.`);
+          else cfg[group][key] = v;
+        } else if (Array.isArray(def)) {
+          if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || norm(x).length < 2)) errors.push(`${name} must be a list of strings.`);
+          else if (key === 'confirmButtons' && v.some((x) => isForbiddenAction(x) || confirmProblem(x, ''))) errors.push(`${name} contains a forbidden action.`);
+          else if (key === 'notFound' && v.some((x) => norm(x).length < 5)) errors.push(`${name} entries must be at least 5 characters.`);
+          else cfg[group][key] = v.map(norm);
+        } else if (typeof v !== 'string') {
+          errors.push(`${name} must be a string.`);
+        } else if (group === 'text' && !norm(v)) {
+          errors.push(`${name} cannot be empty.`);
+        } else if (group === 'selectors' && def && !v.trim()) {
+          errors.push(`${name} cannot be empty.`);
+        } else if (key === 'searchButton' && group === 'text' && (isForbiddenAction(v) || /delet|archiv|remov/i.test(v))) {
+          errors.push(`${name} contains a forbidden action.`);
+        } else {
+          cfg[group][key] = v.trim();
+        }
+      }
+    }
+    return errors.length ? { ok: false, error: errors.join(' ') } : { ok: true, config: cfg };
+  }
+
+  const RESULT_LABELS = {
+    deleted: 'Deleted',
+    already_deleted: 'Already deleted',
+    found: 'Found (dry run)',
+    not_found: 'Not found',
+    error: 'Error',
+    unverified: 'Unverified',
+    pending: 'Pending',
+  };
+
+  function summarize(run) {
+    const counts = {};
+    for (const k of Object.keys(RESULT_LABELS)) counts[k] = 0;
+    for (const r of run.results) counts[r.status] = (counts[r.status] || 0) + 1;
+    let recorded = run.results.length;
+    if (run.issue) { counts[run.issue.status]++; recorded++; }
+    counts.pending = run.ids.length - recorded;
+    return { total: run.ids.length, done: run.index, counts };
+  }
+
+  function csvCell(v) {
+    let s = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function toCsv(run) {
+    const rows = [['index', 'repository', 'mode', 'object_id', 'result', 'state_before', 'state_after', 'detail', 'timestamp_utc']];
+    run.ids.forEach((id, i) => {
+      const r = run.results[i] || (run.issue && run.issue.id === id ? run.issue : { status: 'pending' });
+      rows.push([i + 1, `${run.org}/${run.repo}`, run.mode, id, r.status, r.before, r.after, r.detail, r.at]);
+    });
+    return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  const api = {
+    ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, ID_RE, MAX_IDS, MAX_INPUT_BYTES,
+    DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
+    norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo,
+    pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,
+  };
+  root.LfsCore = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(globalThis);
