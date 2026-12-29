@@ -105,7 +105,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await app.fill('#ids', ids.join('\n'));
       await app.check(`input[value="${mode}"]`);
       await app.click('#start');
-      if (mode === 'delete') {
+      if (mode !== 'dry') {
         assert.equal(await app.textContent('#c-repo'), 'example-org/example-repo');
         assert.match(await app.textContent('#c-count'), new RegExp(`^${ids.length} LFS object`));
         await app.check('#c-check');
@@ -292,6 +292,61 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       const r = await settled();
       assert.deepEqual(statuses(r), ['deleted', 'already_deleted'], r.message);
     });
+
+    await test('restores the objects deleted in a finished run', async () => {
+      await fresh({ confirm: 'native' });
+      const ids = [mock.add(1), mock.add(2, 'Archived'), fakeId('missing'), mock.add(3)];
+      await begin(ids);
+      const first = await settled();
+      assert.match(await app.textContent('#restore'), /Restore 2 deleted objects/);
+      const refused = await app.evaluate((s) => chrome.runtime.sendMessage({ type: 'restoreRun', startedAt: s }), first.startedAt);
+      assert.equal(refused.ok, false);
+      await app.click('#restore');
+      assert.equal(await app.textContent('#c-count'), '2 LFS objects');
+      assert.equal(await app.textContent('#c-repo'), 'example-org/example-repo');
+      await app.click('#c-cancel');
+      assert.equal(mock.restores.length, 0);
+      await app.click('#restore');
+      await app.check('#c-check');
+      await app.click('#c-ok');
+      await until((r) => r.mode === 'restore');
+      const r = await settled();
+      assert.equal(r.status, 'completed', r.message);
+      assert.deepEqual(statuses(r), ['restored', 'restored']);
+      assert.deepEqual(mock.restores, [ids[0], ids[3]]);
+      assert.equal(mock.objects.get(ids[1]).state, 'Archived');
+      assert.ok(await app.isHidden('#restore'));
+      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
+      assert.match(fs.readFileSync(await dl.path(), 'utf8'), /,restore,[0-9a-f]{64},restored,Archived,Available,/);
+      opened = 0;
+    });
+
+    for (const confirm of ['none', 'modal']) {
+      await test(`restores a supplied list (${confirm})`, async () => {
+        await fresh({ confirm });
+        const ids = [mock.add(1, 'Archived'), mock.add(2), fakeId('missing')];
+        await begin(ids, 'restore');
+        const r = await settled();
+        assert.equal(r.status, 'completed', r.message);
+        assert.deepEqual(statuses(r), ['restored', 'already_available', 'not_found']);
+        assert.deepEqual(mock.restores, [ids[0]]);
+        assert.equal(mock.deletes.length, 0);
+      });
+    }
+
+    for (const [behavior, re, sent] of [
+      ['bulkrestore', /bulk action/, 0], ['purgerestore', /forbidden action/, 0], ['badrestore', /confirmation mentions/, 0],
+      ['norestore', /No Restore button/, 0], ['stuck', /still Archived/, 1],
+    ]) {
+      await test(`restore halts on ${behavior}`, async () => {
+        await fresh();
+        await begin([mock.add(1, 'Archived', behavior)], 'restore');
+        const r = await settled();
+        assert.equal(r.status, 'halted');
+        assert.match(r.message, re);
+        assert.equal(mock.restores.length, sent);
+      });
+    }
 
     await test('website handoff only prefills', async () => {
       await fresh();

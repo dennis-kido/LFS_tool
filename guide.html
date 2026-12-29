@@ -22,6 +22,7 @@
           <a href="#extract">Extract object IDs</a>
           <a href="#install">Install the extension</a>
           <a href="#use">Use the extension</a>
+          <a href="#restore">Restore objects</a>
           <a href="#troubleshoot">If a run stops</a>
         </nav>
       </header>
@@ -154,18 +155,48 @@
           <dd>The extension submitted Delete, searched again and saw the object as Archived.</dd>
           <dt>Found (dry run)</dt>
           <dd>The object is Available and would be deleted.</dd>
+          <dt>Restored</dt>
+          <dd>The extension submitted Restore, searched again and saw the object as Available.</dd>
+          <dt>Already available</dt>
+          <dd>In a restore run, the object was already Available, so it was skipped.</dd>
           <dt>Already deleted</dt>
           <dd>The object was already Archived, so it was skipped.</dd>
           <dt>Not found</dt>
           <dd>The search reported that the object does not exist.</dd>
           <dt>Error</dt>
-          <dd>The run stopped on this object before submitting Delete.</dd>
+          <dd>The run stopped on this object before submitting Delete or Restore.</dd>
           <dt>Unverified</dt>
-          <dd>Delete may have been submitted, but the result was not confirmed. Check this object in stafftools.</dd>
+          <dd>Delete or Restore may have been submitted, but the result was not confirmed. Check this object in stafftools.</dd>
         </dl>
         <p>
-          The extension only submits Delete for an Available object whose ID
-          matches exactly. It never uses Purge, Restore, Disable, Rebuild or Default.
+          The extension only acts on an object whose ID matches exactly. It
+          submits Delete for an Available object in a delete run and Restore
+          for an Archived object in a restore run. It never uses Purge LFS
+          objects, Restore LFS objects, Disable, Rebuild or Default.
+        </p>
+      </section>
+
+      <section id="restore" class="panel">
+        <h2>4. Restore objects</h2>
+        <ul>
+          <li>
+            <strong>Undo a finished delete run:</strong> click
+            <strong>Restore … deleted objects</strong> on the results screen.
+            This covers the objects that run deleted, plus any left
+            unverified. Objects that were already deleted beforehand are left
+            alone. Download the results first if you need them, because the
+            restore run replaces them.
+          </li>
+          <li>
+            <strong>Restore a list:</strong> start a new run, enter the
+            repository and IDs, choose <strong>Restore</strong> and click
+            <strong>Review and restore…</strong>.
+          </li>
+        </ul>
+        <p>
+          Either way you confirm the repository and count first. Restore runs
+          in the background with the same progress, controls and CSV log as a
+          delete run. The first time, try it on one or two objects.
         </p>
       </section>
 
@@ -183,9 +214,9 @@
             selectors and the wording used for missing objects and confirm buttons.
           </li>
           <li>
-            <strong>Unverified deletion:</strong> resuming searches that ID
-            again. If it is Archived it counts as deleted. If it is still
-            Available, the extension submits Delete again.
+            <strong>Unverified object:</strong> resuming searches that ID
+            again. If the change went through it is counted. If the object is
+            unchanged, the extension submits the action again.
           </li>
         </ul>
       </section>

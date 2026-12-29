@@ -1,5 +1,5 @@
 // Injected on demand into the isolated world of one background stafftools tab.
-// Every search and deletion is a same-origin request from that tab. Responses are
+// Every search, deletion and restore is a same-origin request from that tab. Responses are
 // inspected in a hidden sandboxed frame, so nothing is clicked and no tab navigates.
 (function () {
   'use strict';
@@ -49,10 +49,11 @@
   }
   const labelIs = (el, want) => C.lower(label(el)) === C.lower(want);
 
-  function controlForbidden(el) {
+  function controlForbidden(el, mode) {
     return [label(el), el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('name'), el.getAttribute('value')]
-      .some((s) => s && C.isForbiddenAction(s));
+      .some((s) => s && C.isForbiddenAction(s, mode));
   }
+  const actLabel = (ctx) => (ctx.mode === 'restore' ? C.RESTORE_LABEL : C.DELETE_LABEL);
 
   function controls(root) {
     const all = qsa(root, CONTROLS).filter(visible);
@@ -323,7 +324,7 @@
       if (rowProblem(el, id, search, cfg, true) || hasObjectsHeading(el)) break;
       if (!states(el, cfg).length) continue;
       if (!stateRow) stateRow = el;
-      const acts = actionControls(el, idEl).filter((a) => labelIs(a, C.DELETE_LABEL) || /^restore\b/i.test(label(a)) || (cfg.selectors.deleteButton && a.matches(cfg.selectors.deleteButton)));
+      const acts = actionControls(el, idEl).filter((a) => labelIs(a, C.DELETE_LABEL) || /^restore\b/i.test(label(a)) || [cfg.selectors.deleteButton, cfg.selectors.restoreButton].some((sel) => sel && a.matches(sel)));
       if (acts.length) return { row: el };
     }
     return stateRow ? { row: stateRow } : { error: 'Found the object ID but could not identify its row and state.' };
@@ -378,7 +379,7 @@
       for (const attr of CONFIRM_ATTRS) {
         const msg = holder.getAttribute(attr);
         if (!msg) continue;
-        const p = C.confirmProblem(msg, ctx.id);
+        const p = C.confirmProblem(msg, ctx.id, ctx.mode);
         if (p) return { problem: p };
         confirmed = true;
       }
@@ -388,7 +389,7 @@
       if (/\bconfirm\s*\(/.test(code)) {
         const m = code.match(/\bconfirm\s*\(\s*(['"`])((?:\\.|(?!\1).)*)\1\s*\)/s);
         if (!m || m[2].includes('${')) return { problem: 'could not read the confirmation prompt' };
-        const p = C.confirmProblem(m[2].replace(/\\(.)/g, '$1'), ctx.id);
+        const p = C.confirmProblem(m[2].replace(/\\(.)/g, '$1'), ctx.id, ctx.mode);
         if (p) return { problem: p };
         confirmed = true;
       }
@@ -397,17 +398,17 @@
   }
 
   function controlProblem(el, ctx) {
-    if (controlForbidden(el)) return `"${label(el)}" is a forbidden control`;
+    if (controlForbidden(el, ctx.mode)) return `"${label(el)}" is a forbidden control`;
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') return `the "${label(el)}" control is disabled`;
     const { form, url } = targetOf(el);
     if (url) {
-      const p = C.targetProblem(url, ctx.org, ctx.repo, ctx.id);
+      const p = C.targetProblem(url, ctx.org, ctx.repo, ctx.id, ctx.mode);
       if (p) return p;
     }
     if (form) {
       for (const f of form.querySelectorAll('input[type="hidden"]')) {
         if (/authenticity|csrf/i.test(f.name)) continue;
-        if (C.findIds(f.value).some((x) => x !== ctx.id)) return 'the Delete form refers to a different object ID';
+        if (C.findIds(f.value).some((x) => x !== ctx.id)) return `the ${actLabel(ctx)} form refers to a different object ID`;
       }
     }
     return screenConfirm(el, form, ctx).problem;
@@ -417,16 +418,18 @@
   function submission(el, ctx) {
     const { form, url } = targetOf(el);
     if (form) {
-      if (formMethod(form, el) !== 'post') return { problem: 'the Delete form does not use POST' };
+      if (formMethod(form, el) !== 'post') return { problem: `the ${actLabel(ctx)} form does not use POST` };
       const { fields, hasFile } = formFields(form, el);
-      if (hasFile) return { problem: 'the Delete form contains a file' };
+      if (ctx.mode === 'restore' && fields.some(([k, v]) => (k === '_method' && v.toLowerCase() === 'delete') || (!/authenticity|csrf/i.test(k) && /^(delete|destroy|archive|purge|restore_all|all)$/i.test(v)))) return { problem: 'the Restore form carries a destructive or bulk value' };
+      if (hasFile) return { problem: `the ${actLabel(ctx)} form contains a file` };
       const enctype = (el.getAttribute('formenctype') || form.getAttribute('enctype') || 'application/x-www-form-urlencoded').toLowerCase();
       if (enctype !== 'application/x-www-form-urlencoded' && enctype !== 'multipart/form-data') return { problem: `unsupported form encoding ${enctype}` };
-      return { url, fields, enctype, confirmed: screenConfirm(el, form, ctx).confirmed };
+      return { url, fields, enctype, form, confirmed: screenConfirm(el, form, ctx).confirmed };
     }
     const method = (el.getAttribute('data-method') || el.getAttribute('data-turbo-method') || '').toLowerCase();
     if (url && ['post', 'delete', 'put', 'patch'].includes(method)) {
-      if (!cur.csrf.token) return { problem: 'the page has no CSRF token for this Delete link' };
+      if (ctx.mode === 'restore' && method === 'delete') return { problem: 'the Restore link uses the DELETE method' };
+      if (!cur.csrf.token) return { problem: `the page has no CSRF token for this ${actLabel(ctx)} link` };
       const fields = [[cur.csrf.param, cur.csrf.token]];
       if (method !== 'post') fields.unshift(['_method', method]);
       return { url, fields, enctype: 'application/x-www-form-urlencoded', confirmed: screenConfirm(el, null, ctx).confirmed };
@@ -462,11 +465,11 @@
     }
     try {
       const text = textOf(inner);
-      const p = C.confirmProblem(text, ctx.id);
+      const p = C.confirmProblem(text, ctx.id, ctx.mode);
       if (p) return { problem: `confirmation dialog refused: ${p}` };
       const fields = qsa(inner, 'input, textarea, select').filter((f) => visible(f) && !['hidden', 'submit', 'button', 'reset'].includes(f.type));
       if (fields.length) return { problem: 'the confirmation dialog asks for input' };
-      const wanted = cfg.text.confirmButtons.map(C.lower);
+      const wanted = (ctx.mode === 'restore' ? cfg.text.restoreConfirmButtons : cfg.text.confirmButtons).map(C.lower);
       const list = cfg.selectors.confirmButton ? qsa(inner, cfg.selectors.confirmButton).filter(visible) : controls(inner);
       const ok = list.filter((el) => el !== trigger && wanted.includes(C.lower(label(el))));
       if (ok.length !== 1) return { problem: `could not identify one confirm button in the dialog "${text.slice(0, 120)}"` };
@@ -480,19 +483,41 @@
     }
   }
 
-  function planDelete(el, ctx) {
+  // Identifies a request regardless of its CSRF token.
+  function signature(url, fields) {
+    const u = new URL(url);
+    const kept = fields.filter(([k]) => !/authenticity|csrf/i.test(k)).map(([k, v]) => `${k}=${v}`).sort();
+    return `${u.pathname.replace(/\/+$/, '')}?${u.search}|${kept.join('&')}`;
+  }
+
+  // True when the same request backs a bulk or destructive control elsewhere on the page.
+  function sharesBulkTarget(plan, row) {
+    const mine = signature(plan.url, plan.fields);
+    return qsa(doc(), 'form').some((form) => {
+      if (form === plan.form || row.contains(form)) return false;
+      const subs = Array.from(form.elements).filter((el) => el.matches(CONTROLS) && isSubmit(el));
+      return (subs.length ? subs : [null]).some((b) => {
+        const text = `${b ? C.norm(b.value || b.textContent) : ''} ${C.norm(form.textContent)}`;
+        if (!/purge|restore/i.test(text) || (b && labelIs(b, C.RESTORE_LABEL) && !/danger zone/i.test(text))) return false;
+        return signature(formAction(form, b), formFields(form, b).fields) === mine;
+      });
+    });
+  }
+
+  function planAction(el, ctx, row) {
     const problem = controlProblem(el, ctx);
     if (problem) return { problem };
     let sub = submission(el, ctx);
     const dialog = sub ? null : linkedDialog(el);
     if (dialog) sub = dialogSubmission(el, dialog, ctx);
-    if (!sub) return { problem: 'the Delete control has no form that can be submitted in the background' };
+    if (!sub) return { problem: `the ${actLabel(ctx)} control has no form that can be submitted in the background` };
+    if (!sub.problem && ctx.mode === 'restore' && sharesBulkTarget(sub, row)) return { problem: 'the Restore control submits the same request as a bulk action on this page' };
     return sub;
   }
 
-  function deleteControls(row, idEl, cfg) {
-    const list = cfg.selectors.deleteButton ? qsa(row, cfg.selectors.deleteButton).filter(visible) : actionControls(row, idEl);
-    return list.filter((el) => labelIs(el, C.DELETE_LABEL));
+  function labelled(row, idEl, sel, want) {
+    const list = sel ? qsa(row, sel).filter(visible) : actionControls(row, idEl);
+    return list.filter((el) => labelIs(el, want));
   }
 
   function scopeFor(cfg) {
@@ -562,19 +587,29 @@
     const st = states(row, cfg);
     if (st.length !== 1 || !st[0].value) return { ...base, kind: 'ambiguous', reason: 'Could not read a single state for this object.' };
     const state = st[0].value;
-    const dels = deleteControls(row, idEl, cfg);
+    const dels = labelled(row, idEl, cfg.selectors.deleteButton, C.DELETE_LABEL);
     const res = { ...base, state };
+    const withPlan = (list, kind) => {
+      const L = actLabel(ctx);
+      if (list.length !== 1) return { ...res, kind: 'ambiguous', reason: list.length ? `More than one ${L} button in the object row.` : `No ${L} button in the object row.` };
+      const plan = planAction(list[0], ctx, row);
+      if (plan.problem) return { ...res, kind: 'ambiguous', reason: `Refusing to ${L.toLowerCase()}: ${plan.problem}.` };
+      Object.defineProperty(res, '_plan', { value: plan, enumerable: false });
+      res.kind = kind;
+      return res;
+    };
+    const restoring = ctx.mode === 'restore';
+    const rests = restoring ? labelled(row, idEl, cfg.selectors.restoreButton, C.RESTORE_LABEL) : [];
     if (C.lower(state) === C.lower(C.STATE_ARCHIVED)) {
       if (dels.length) return { ...res, kind: 'ambiguous', reason: 'The object is Archived but still has a Delete button.' };
-      return { ...res, kind: 'archived' };
+      return restoring ? withPlan(rests, 'archived') : { ...res, kind: 'archived' };
     }
     if (C.lower(state) !== C.lower(C.STATE_AVAILABLE)) return { ...res, kind: 'ambiguous', reason: `Unexpected object state "${state.slice(0, 60)}".` };
-    if (dels.length !== 1) return { ...res, kind: 'ambiguous', reason: dels.length ? 'More than one Delete button in the object row.' : 'No Delete button in the object row.' };
-    const plan = planDelete(dels[0], ctx);
-    if (plan.problem) return { ...res, kind: 'ambiguous', reason: `Refusing to delete: ${plan.problem}.` };
-    Object.defineProperty(res, '_plan', { value: plan, enumerable: false });
-    res.kind = 'available';
-    return res;
+    if (restoring) {
+      if (rests.length) return { ...res, kind: 'ambiguous', reason: 'The object is Available but still has a Restore button.' };
+      return { ...res, kind: 'available' };
+    }
+    return withPlan(dels, 'available');
   }
 
   // ---------- actions ----------
@@ -604,13 +639,14 @@
     return seen;
   }
 
-  // Results carry `sent` so the caller knows whether a Delete request left the browser.
-  async function submitDelete(ctx) {
+  // Results carry `sent` so the caller knows whether the request left the browser.
+  async function submitAction(ctx) {
     const refuse = (reason) => ({ kind: 'fatal', sent: false, reason });
-    if (ctx.mode !== 'delete' || ctx.confirmed !== true) return refuse('Delete refused: this run is not a confirmed delete run.');
-    if (!cur || ctx.doc !== cur.token) return refuse('The inspected page is no longer available. Nothing was deleted.');
+    const act = C.actionFor(ctx.mode);
+    if (!act || ctx.confirmed !== true) return refuse('Refused: this run is not a confirmed delete or restore run.');
+    if (!cur || ctx.doc !== cur.token) return refuse('The inspected page is no longer available. Nothing was submitted.');
     const seen = inspect(ctx);
-    if (seen.kind !== 'available') return refuse(`Delete refused on re-check: ${seen.reason || seen.kind}`);
+    if (seen.kind !== act.from || !seen._plan) return refuse(`${act.label} refused on re-check: ${seen.reason || seen.kind}`);
     const plan = seen._plan;
     const referrer = cur.url;
     const errorsBefore = seen.errors;
@@ -652,11 +688,11 @@
           switch (action) {
             case 'open': return await open(ctx);
             case 'search': return await search(ctx);
-            case 'delete': return await submitDelete(ctx);
+            case 'submit': return await submitAction(ctx);
             default: return { kind: 'fatal', sent: false, reason: `Unknown action ${action}` };
           }
         } catch (e) {
-          return { kind: 'fatal', sent: action === 'delete' && !cur, reason: `Page script error: ${e && e.message}` };
+          return { kind: 'fatal', sent: action === 'submit' && !cur, reason: `Page script error: ${e && e.message}` };
         }
       });
       queue = job;

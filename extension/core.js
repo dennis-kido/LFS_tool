@@ -10,6 +10,7 @@
   const STATE_AVAILABLE = 'Available';
   const STATE_ARCHIVED = 'Archived';
   const DELETE_LABEL = 'Delete';
+  const RESTORE_LABEL = 'Restore';
   const ID_RE = /^[0-9a-f]{64}$/;
   const MAX_IDS = 5000;
   const MAX_INPUT_BYTES = 1024 * 1024;
@@ -21,6 +22,18 @@
       '\\b(delet|remov|archiv|destroy)\\w*\\s+all\\b',
       '\\ball\\s+(of\\s+)?(the\\s+|these\\s+|this\\s+)?(\\d+\\s+)?(git\\s+)?(lfs|objects?|files?|data|large)\\b',
       '\\b(delet|remov|archiv)\\w*\\s+(this\\s+|the\\s+)?(repository|repo|account|user|organi[sz]ation)\\b',
+    ].join('|'),
+    'i'
+  );
+  // Restore runs may use the word "restore", but nothing destructive or bulk.
+  const FORBIDDEN_RESTORE_RE = /purge|disable|rebuild|default|destroy|nuke|wipe/i;
+  const FORBIDDEN_RESTORE_CONFIRM_RE = new RegExp(
+    [
+      '\\b(purg\\w*|disabl\\w*|rebuild\\w*|destroy\\w*|permanent\\w*|bulk|entire|every\\w*|multiple|several|mass)\\b',
+      '\\b(delet|remov|archiv|restor|unarchiv)\\w*\\s+all\\b',
+      '\\ball\\s+(of\\s+)?(the\\s+|these\\s+|this\\s+)?(\\d+\\s+)?(archived\\s+|deleted\\s+)?(git\\s+)?(lfs|objects?|files?|data|large)\\b',
+      '\\b(restor|unarchiv)\\w*\\s+(the\\s+|these\\s+)?(archived\\s+|deleted\\s+)?(git\\s+)?(lfs\\s+)?(objects|files)\\b',
+      '(^|[.?!]\\s*|\\b(to|you)\\s+)(delete|remove|archive)\\b',
     ].join('|'),
     'i'
   );
@@ -37,6 +50,7 @@
       objectId: '',
       objectState: '',
       deleteButton: '',
+      restoreButton: '',
       flash: '.flash, .js-flash-alert, .Banner, [role="alert"], [role="status"]',
       errorFlash: '.flash-error, .flash-warn, .Banner--error, .Banner--warning, .alert-danger, .alert-error',
       dialog: 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], details[open] details-menu, details[open] details-dialog, details[open] .SelectMenu-modal, details[open] .dropdown-menu, .Overlay, .Box-overlay, .modal.show, .modal.in',
@@ -50,6 +64,10 @@
         'Delete', 'Delete object', 'Delete file', 'Delete LFS object', 'Delete this object', 'Delete this file',
         'Archive', 'Archive object', 'Archive file', 'Confirm', 'Confirm delete', 'Confirm deletion',
         'OK', 'Okay', 'Yes', 'Yes, delete', 'Yes, delete it', 'I understand, delete this object',
+      ],
+      restoreConfirmButtons: [
+        'Restore', 'Restore object', 'Restore file', 'Restore LFS object', 'Restore this object', 'Restore this file',
+        'Unarchive', 'Confirm', 'Confirm restore', 'OK', 'Okay', 'Yes', 'Yes, restore', 'Yes, restore it',
       ],
       notFound: [
         'not found', 'no object', 'no lfs object', 'no git lfs object', 'no large file', 'no file',
@@ -87,8 +105,8 @@
   const norm = (s) => String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
   const lower = (s) => norm(s).toLowerCase();
 
-  function isForbiddenAction(s) {
-    return FORBIDDEN_ACTION_RE.test(String(s || ''));
+  function isForbiddenAction(s, mode) {
+    return (mode === 'restore' ? FORBIDDEN_RESTORE_RE : FORBIDDEN_ACTION_RE).test(String(s || ''));
   }
 
   function findIds(s) {
@@ -96,9 +114,9 @@
   }
 
   // Returns '' when a confirmation message is acceptable, otherwise the reason to refuse it.
-  function confirmProblem(message, id) {
+  function confirmProblem(message, id, mode) {
     const text = norm(message);
-    const bad = text.replace(BENIGN_CONFIRM_RE, ' ').match(FORBIDDEN_CONFIRM_RE);
+    const bad = mode === 'restore' ? text.match(FORBIDDEN_RESTORE_CONFIRM_RE) : text.replace(BENIGN_CONFIRM_RE, ' ').match(FORBIDDEN_CONFIRM_RE);
     if (bad) return `confirmation mentions "${bad[0]}"`;
     const other = findIds(text).find((x) => x !== id);
     if (other) return 'confirmation mentions a different object ID';
@@ -171,17 +189,21 @@
   }
 
   // Check where a Delete control would submit. Returns '' if acceptable.
-  function targetProblem(target, org, repo, id) {
+  function targetProblem(target, org, repo, id, mode) {
+    const L = mode === 'restore' ? RESTORE_LABEL : DELETE_LABEL;
     let u;
-    try { u = new URL(target); } catch (e) { return 'Delete control has an unreadable target URL'; }
-    if (u.origin !== ORIGIN) return 'Delete control targets another site';
+    try { u = new URL(target); } catch (e) { return `${L} control has an unreadable target URL`; }
+    if (u.origin !== ORIGIN) return `${L} control targets another site`;
     let path;
-    try { path = decodeURIComponent(u.pathname + u.search); } catch (e) { return 'Delete control has an unreadable target URL'; }
+    try { path = decodeURIComponent(u.pathname + u.search); } catch (e) { return `${L} control has an unreadable target URL`; }
     const prefix = repoPath(org, repo).toLowerCase() + '/';
-    if (!path.toLowerCase().startsWith(prefix)) return `Delete control targets a URL outside this repository (${u.pathname})`;
+    if (!path.toLowerCase().startsWith(prefix)) return `${L} control targets a URL outside this repository (${u.pathname})`;
     const rest = path.slice(prefix.length);
-    if (isForbiddenAction(rest) || /(^|[\/_.=&-])(all|bulk|mass)([\/_.=&-]|$)/i.test(rest)) return `Delete control targets a forbidden action (${u.pathname})`;
-    if (findIds(rest).some((x) => x !== id)) return 'Delete control targets a different object ID';
+    if (isForbiddenAction(rest, mode) || /(^|[\/_.=&-])(all|bulk|mass)([\/_.=&-]|$)/i.test(rest)) return `${L} control targets a forbidden action (${u.pathname})`;
+    if (mode === 'restore' && (/(^|[\/_.=&-])(delete|remove|archive)([\/_.=&-]|$)/i.test(rest) || /restore[\/_-]*(git[\/_-]*)?(lfs[\/_-]*)?(objects|files)|restore[\/_-]+(git[\/_-]*)?lfs\b/i.test(rest))) {
+      return `${L} control targets a forbidden action (${u.pathname})`;
+    }
+    if (findIds(rest).some((x) => x !== id)) return `${L} control targets a different object ID`;
     return '';
   }
 
@@ -210,6 +232,7 @@
         } else if (Array.isArray(def)) {
           if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || norm(x).length < 2)) errors.push(`${name} must be a list of strings.`);
           else if (key === 'confirmButtons' && v.some((x) => isForbiddenAction(x) || confirmProblem(x, ''))) errors.push(`${name} contains a forbidden action.`);
+          else if (key === 'restoreConfirmButtons' && v.some((x) => isForbiddenAction(x, 'restore') || confirmProblem(x, '', 'restore') || /delet|archiv|remov/i.test(x.replace(/unarchiv/gi, '')))) errors.push(`${name} contains a forbidden action.`);
           else if (key === 'notFound' && v.some((x) => norm(x).length < 5)) errors.push(`${name} entries must be at least 5 characters.`);
           else cfg[group][key] = v.map(norm);
         } else if (typeof v !== 'string') {
@@ -231,12 +254,27 @@
   const RESULT_LABELS = {
     deleted: 'Deleted',
     already_deleted: 'Already deleted',
+    restored: 'Restored',
+    already_available: 'Already available',
     found: 'Found (dry run)',
     not_found: 'Not found',
     error: 'Error',
     unverified: 'Unverified',
     pending: 'Pending',
   };
+
+  // The two directions a confirmed run can move an object.
+  const ACTIONS = {
+    delete: { label: DELETE_LABEL, noun: 'Deletion', doing: 'Deleting', verb: 'delete', from: 'available', to: 'archived', fromState: STATE_AVAILABLE, toState: STATE_ARCHIVED, done: 'deleted', skipped: 'already_deleted' },
+    restore: { label: RESTORE_LABEL, noun: 'Restore', doing: 'Restoring', verb: 'restore', from: 'archived', to: 'available', fromState: STATE_ARCHIVED, toState: STATE_AVAILABLE, done: 'restored', skipped: 'already_available' },
+  };
+  const actionFor = (mode) => (mode === 'delete' || mode === 'restore' ? ACTIONS[mode] : null);
+
+  // Objects a finished delete run removed, including any whose outcome was not verified.
+  function restorableIds(run) {
+    if (!run || run.mode !== 'delete' || !['completed', 'stopped'].includes(run.status)) return [];
+    return run.results.filter((r) => r.status === 'deleted' || r.status === 'unverified').map((r) => r.id);
+  }
 
   function summarize(run) {
     const counts = {};
@@ -264,7 +302,7 @@
   }
 
   const api = {
-    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, ID_RE, MAX_IDS, MAX_INPUT_BYTES,
+    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_INPUT_BYTES,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,

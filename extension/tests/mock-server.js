@@ -18,7 +18,7 @@ function createMock() {
   m.reset = (opts = {}) => {
     m.objects = new Map();
     m.opts = { confirm: 'none', missing: 'message', layout: 'list', ...opts };
-    m.log = []; m.forbidden = []; m.deletes = []; m.navigations = 0; m.failures = opts.failures || 0;
+    m.log = []; m.forbidden = []; m.deletes = []; m.restores = []; m.navigations = 0; m.failures = opts.failures || 0;
   };
   m.reset();
   m.add = (n, state = 'Available', behavior = '') => { const id = fakeId(n); m.objects.set(id, { state, behavior }); return id; };
@@ -28,7 +28,14 @@ function createMock() {
     const c = m.opts.confirm;
     const hidden = `<input type="hidden" name="_method" value="delete"><input type="hidden" name="authenticity_token" value="${CSRF}">`;
     const form = (inner, attrs = '', to = action) => `<form method="post" action="${to}" ${attrs}>${hidden}${inner}</form>`;
-    if (o.state === 'Archived') return form('<button class="btn">Restore</button>', '', `${BASE}/${id}/restore`);
+    if (o.state === 'Archived') {
+      const to = o.behavior === 'bulkrestore' ? `${BASE}/unarchive` : o.behavior === 'purgerestore' ? `${BASE}/purge` : `${BASE}/${id}/restore`;
+      const rmsg = o.behavior === 'badrestore' ? 'Restore all LFS objects?' : 'Are you sure you want to restore this file?';
+      const rform = (inner, attrs = '') => `<form method="post" action="${to}" ${attrs}><input type="hidden" name="authenticity_token" value="${CSRF}">${inner}</form>`;
+      if (o.behavior === 'norestore') return '';
+      if (c === 'modal') return `<button type="button" class="btn" data-show-dialog-id="dlg">Restore</button><dialog id="dlg"><p>${rmsg}</p>${rform('<button class="btn">Confirm</button>')}</dialog>`;
+      return rform('<button class="btn">Restore</button>', c === 'native' || o.behavior === 'badrestore' ? `data-confirm="${rmsg}"` : '');
+    }
     const msg = o.behavior === 'badconfirm' ? 'Purge all LFS objects in this repository?' : 'Are you sure you want to delete this file?';
     if (o.behavior === 'badinline') return form(`<button class="btn" onclick="return confirm('Delete all objects?')">Delete</button>`);
     if (o.behavior === 'noform') return '<button type="button" class="btn">Delete</button>';
@@ -82,7 +89,7 @@ ${flash ? `<div class="flash ${flash.cls || ''}">${flash.text}</div>` : ''}
 <div class="Box"><h2>Git LFS</h2>
 <form method="get" action="${BASE}"><label>Search <input type="text" name="oid" placeholder="Object ID" value="${oid || ''}"></label><button type="submit" class="btn">Search</button></form>
 ${danger('disable', 'Disable')}${danger('rebuild', 'Rebuild')}${danger('default', 'Default')}</div>
-<div class="Box"><h3>Danger Zone</h3>${danger('purge', 'Purge LFS objects')}${danger('restore_all', 'Restore LFS objects')}</div>
+<div class="Box"><h3>Danger Zone</h3>${danger('purge', 'Purge LFS objects')}${danger('unarchive', 'Restore LFS objects')}</div>
 ${objects}<div class="decoy"><input placeholder="Object ID"></div></main>
 <script>
 document.addEventListener('submit', e => { const c = e.target.getAttribute('data-confirm'); if (c && !window.confirm(c)) e.preventDefault(); });
@@ -98,12 +105,20 @@ document.addEventListener('click', e => { const b = e.target.closest('button,sum
       const send = (code, html, headers = {}) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': 'session=ok; HttpOnly; SameSite=Lax; Path=/', 'content-security-policy': "default-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'", ...headers }); res.end(html); };
       if (u.pathname === '/__forbidden') { m.forbidden.push(body); return send(204, ''); }
       if (u.pathname === '/site.css') return send(200, '.decoy{display:none}', { 'content-type': 'text/css' });
-      if (u.pathname === '/favicon.ico') return send(404, '');
+      if (u.pathname === '/' || u.pathname === '/favicon.ico') return send(404, '');
       m.log.push(`${req.method} ${u.pathname}${u.search}`);
       if (req.headers['sec-fetch-mode'] === 'navigate') m.navigations++;
       if (u.pathname === '/login') return send(200, '<title>Sign in</title><form><input type="password"></form>');
       if (m.opts.redirect && u.pathname !== m.opts.redirect && (m.opts.redirectAfter == null || m.log.length > m.opts.redirectAfter)) return send(302, '', { location: m.opts.redirect });
       if (req.method === 'POST') {
+        const back = u.pathname.match(new RegExp(`^${BASE}/([0-9a-f]{64})/restore$`));
+        if (back) {
+          if (new URLSearchParams(body).get('authenticity_token') !== CSRF) return send(422, '<title>Invalid</title>');
+          m.restores.push(back[1]);
+          const o = m.objects.get(back[1]);
+          if (o.behavior !== 'stuck') o.state = 'Available';
+          return send(302, '', { location: `${BASE}?oid=${back[1]}` });
+        }
         const hit = u.pathname.match(new RegExp(`^${BASE}/([0-9a-f]{64})/archive$`));
         if (!hit) { m.forbidden.push(u.pathname); return send(302, '', { location: BASE }); }
         const id = hit[1];

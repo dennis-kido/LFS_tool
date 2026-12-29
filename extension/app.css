@@ -50,8 +50,8 @@ th, td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--lin
 th { position: sticky; top: 0; background: var(--bg); }
 td.id { white-space: nowrap; }
 td.res { white-space: nowrap; font-weight: 600; }
-.r-deleted, .r-found { color: var(--green); }
-.r-already_deleted, .r-not_found { color: var(--muted); }
+.r-deleted, .r-restored, .r-found { color: var(--green); }
+.r-already_deleted, .r-already_available, .r-not_found { color: var(--muted); }
 .r-error, .r-unverified { color: var(--red); }
 summary { cursor: pointer; font-weight: 600; }
 dialog { border: 1px solid var(--line); border-radius: 10px; max-width: 460px; padding: 20px 24px; }

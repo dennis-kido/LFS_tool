@@ -1,6 +1,6 @@
 # LFS Object Deleter (Chrome extension)
 
-Deletes a list of Git LFS objects one by one on
+Deletes or restores a list of Git LFS objects one by one on
 `https://admin.github.com/stafftools/repositories/<org>/<repo>/large_files`,
 using the session you are already signed in with.
 
@@ -20,7 +20,8 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
 2. Click **Use with LFS Object Deleter** on the website to prefill the IDs, or paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line (up to 5,000).
 3. Start with **Dry run**, which only searches. Then try **Delete** on one or two objects before a large batch.
 4. Delete mode asks you to confirm the repository and the object count.
-5. Use **Pause**, **Resume** and **Stop** at any time, and **Download results (CSV)** for the per-object log.
+5. To undo a finished delete run, click **Restore … deleted objects**. To restore any list, choose **Restore** mode.
+6. Use **Pause**, **Resume** and **Stop** at any time, and **Download results (CSV)** for the per-object log.
 
 ## What it does for each ID
 
@@ -32,9 +33,11 @@ Requests run in the background from one inactive stafftools tab, which is closed
 - A recognised "not found" message: records it as not found.
 - Anything else stops the run.
 
-It also stops on login redirects, security challenges, pages outside the expected repository, a closed tab, and three errors in a row. Delete is never submitted twice automatically. If a run stops after Delete was submitted, **Resume** searches that ID again first.
+A restore run works the other way round: it submits the per-object **Restore** form only for an **Archived** object, requires **Available** afterwards, and skips objects that are already Available. It refuses any request that matches a bulk control on the page.
 
-The extension never uses Purge, Restore, Disable, Rebuild or Default. It accepts one confirmation prompt or dialog per deletion, and refuses prompts that mention those actions, bulk deletion or another ID, or that ask for typed input.
+It also stops on login redirects, security challenges, pages outside the expected repository, a closed tab, and three errors in a row. An action is never submitted twice automatically. If a run stops after one was submitted, **Resume** searches that ID again first.
+
+The extension never uses Purge LFS objects, Restore LFS objects, Disable, Rebuild or Default, and a delete run never uses Restore. It accepts one confirmation prompt or dialog per object, and refuses prompts that mention those actions, bulk deletion or another ID, or that ask for typed input.
 
 ## Settings
 
