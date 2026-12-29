@@ -26,11 +26,10 @@ function testCopy(dir, origin) {
   patch('core.js', "const ORIGIN = 'https://admin.github.com';", `const ORIGIN = '${origin}';`);
   patch('core.js', 'delayBetweenObjectsMs: [500,', 'delayBetweenObjectsMs: [0,');
   patch('core.js', 'delayBetweenActionsMs: [200,', 'delayBetweenActionsMs: [0,');
-  patch('core.js', 'settleMs: [100,', 'settleMs: [0,');
   patch('core.js', 'retryDelayMs: [1000,', 'retryDelayMs: [0,');
 }
 
-const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, settleMs: 20, retryDelayMs: 50, deleteTimeoutMs: 4000, pageTimeoutMs: 8000 } };
+const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, retryDelayMs: 50, pageTimeoutMs: 8000 } };
 
 (async () => {
   const mock = createMock();
@@ -54,6 +53,8 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
     app.on('pageerror', (e) => pageErrors.push(e.message));
     await app.goto(`chrome-extension://${extId}/app.html`);
 
+    let opened = 0;
+    context.on('page', () => { opened++; });
     const getRun = () => app.evaluate(async () => (await chrome.storage.local.get('run')).run);
     const setConfig = (config) => app.evaluate((c) => chrome.runtime.sendMessage({ type: 'saveConfig', config: c }), config);
     const until = async (pred, ms = 30000) => {
@@ -81,6 +82,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
       }
       for (const p of context.pages()) if (p !== app && p.url().startsWith('http')) await p.close();
       mock.reset(opts);
+      opened = 0;
       assert.equal((await setConfig(config)).ok, true);
       await app.reload();
       await app.fill('#org', 'example-org');
@@ -103,6 +105,10 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
       try {
         await fn();
         assert.deepEqual(mock.forbidden, [], 'forbidden control was used');
+        assert.ok(opened <= 1, `opened ${opened} tabs`);
+        assert.ok(mock.navigations <= 2, `${mock.navigations} page navigations`);
+        const tabs = await app.evaluate(async () => ({ me: await chrome.tabs.getCurrent(), all: await chrome.tabs.query({ active: true }) }));
+        assert.ok(tabs.me.active && tabs.all.length === 1, 'progress screen stayed in front');
         console.log(`ok   ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`);
       } catch (e) {
         failures++;
@@ -143,7 +149,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
       assert.match(await app.textContent('#message'), /Run complete/);
     });
 
-    for (const [confirm, layout] of [['none', 'list'], ['native', 'list'], ['native', 'table'], ['modal', 'list'], ['details', 'list'], ['ajax', 'list']]) {
+    for (const [confirm, layout] of [['none', 'list'], ['native', 'list'], ['native', 'table'], ['modal', 'list'], ['details', 'list'], ['link', 'list'], ['inline', 'list'], ['blank', 'list']]) {
       await test(`deletes and verifies (${confirm}, ${layout})`, async () => {
         await fresh({ confirm, layout, missing: 'flash' });
         const ids = [mock.add(1), mock.add(2, 'Archived'), fakeId('missing'), mock.add(3)];
@@ -154,6 +160,9 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
         assert.deepEqual(mock.deletes, [ids[0], ids[3]]);
         const after = mock.log.slice(mock.log.indexOf(`POST ${BASE}/${ids[0]}/archive`));
         assert.ok(after.includes(`GET ${BASE}?oid=${ids[0]}`), 'searched again to verify');
+        assert.equal(opened, 1);
+        assert.equal(mock.navigations, 1);
+        assert.equal(r.tabId, null);
       });
     }
 
@@ -163,6 +172,13 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
       ['different object returned', {}, (m) => m.add(1, 'Available', 'wrongid'), /other objects/, 0],
       ['forbidden form target', {}, (m) => m.add(1, 'Available', 'badtarget'), /forbidden action/, 0],
       ['dangerous confirmation', {}, (m) => m.add(1, 'Available', 'badconfirm'), /confirmation mentions/, 0],
+      ['dangerous inline confirmation', {}, (m) => m.add(1, 'Available', 'badinline'), /confirmation mentions/, 0],
+      ['Delete control without a form', {}, (m) => m.add(1, 'Available', 'noform'), /no form/, 0],
+      ['rejected submission', {}, (m) => m.add(1, 'Available', 'rejected'), /still Available.*HTTP 422/, 1],
+      ['sudo prompt after delete', {}, (m) => m.add(1, 'Available', 'sudo'), /sudo/, 1],
+      ['security challenge', { challenge: true }, (m) => m.add(1), /security check/, 0],
+      ['login redirect on search', { searchRedirect: '/login' }, (m) => m.add(1), /login/, 0],
+      ['off-site redirect on search', { expire: `${origin.replace('127.0.0.1', 'localhost')}/login` }, (m) => m.add(1), /login redirect/, 0],
       ['dialog asking for input', { confirm: 'modal-input' }, (m) => m.add(1), /asks for input/, 0],
       ['object still Available', {}, (m) => m.add(1, 'Available', 'noop'), /still Available.*Something went wrong/, 1],
       ['unexpected page after delete', {}, (m) => m.add(1, 'Available', 'elsewhere'), /Unexpected page/, 1],
@@ -264,13 +280,6 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
       assert.deepEqual(statuses(r), ['deleted', 'already_deleted'], r.message);
     });
 
-    await test('in-page (Turbo-style) search updates', async () => {
-      await fresh({ turbo: true });
-      await begin([mock.add(1), fakeId('missing'), mock.add(2)]);
-      const r = await settled(45000);
-      assert.deepEqual(statuses(r), ['deleted', 'not_found', 'deleted'], r.message);
-    });
-
     if (FULL || SHOT) {
       await test('400-object run', async () => {
         await fresh({ confirm: 'native' });
@@ -288,7 +297,7 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, set
         await app.check('#c-check');
         await app.click('#c-ok');
         if (SHOT) {
-          await until((r) => r.index >= 137 && r.step === 'Verifying', 600000);
+          await until((r) => r.index >= 137 && r.step, 600000);
           await app.screenshot({ path: SHOT });
           if (!FULL) { await app.click('#stop'); await settled(); return; }
         }

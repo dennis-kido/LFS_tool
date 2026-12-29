@@ -3,7 +3,6 @@ importScripts('core.js');
 const C = self.LfsCore;
 
 const POLL_MS = 150;
-const CALL_TIMEOUT_MS = 15000;
 
 let run = null; // in-memory copy of the persisted run
 let loopActive = false;
@@ -32,7 +31,7 @@ const ready = (async () => {
     run.status = 'paused';
     run.message = 'The run was interrupted (browser or extension restarted). Resume to continue.';
     run.step = '';
-    if (run.inflight) run.issue = { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: 'Interrupted after Delete was clicked.', at: now() };
+    if (run.inflight) run.issue = { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: 'Interrupted after Delete was submitted.', at: now() };
     await save();
   }
 })();
@@ -85,7 +84,7 @@ async function command(msg) {
       run.issue = null;
       run.message = '';
       await save();
-      launch(true);
+      launch();
       return { ok: true };
     }
     case 'clear':
@@ -93,13 +92,6 @@ async function command(msg) {
       run = null;
       await chrome.storage.local.remove('run');
       return { ok: true };
-    case 'showTab': {
-      const tab = run && (await getTab());
-      if (!tab) return { ok: false, error: 'The stafftools tab is closed.' };
-      await chrome.tabs.update(tab.id, { active: true });
-      await chrome.windows.update(tab.windowId, { focused: true });
-      return { ok: true };
-    }
     case 'saveConfig': {
       if (loopActive) return { ok: false, error: 'Pause the run before changing settings.' };
       const m = C.mergeConfig(msg.config);
@@ -135,14 +127,14 @@ async function start(msg) {
     tabId: null, config: await loadConfig(), startedAt: now(), finishedAt: null,
   };
   await save();
-  launch(false);
+  launch();
   return { ok: true };
 }
 
-function launch(resuming) {
+function launch() {
   loopActive = true;
   request = null;
-  drive(resuming)
+  drive()
     .catch(async (e) => {
       if (e instanceof Interrupted) {
         if (request === 'stop') return finishStopped();
@@ -170,7 +162,7 @@ function launch(resuming) {
 
 async function finishStopped() {
   if (run.inflight || run.issue) {
-    const issue = run.issue || { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: 'Stopped after Delete was clicked, before verification.', at: now() };
+    const issue = run.issue || { id: run.inflight.id, status: 'unverified', before: run.inflight.before, detail: 'Stopped after Delete was submitted, before verification.', at: now() };
     run.results.push(issue);
   }
   run.inflight = null;
@@ -179,6 +171,7 @@ async function finishStopped() {
   run.message = 'Stopped by user.';
   run.step = '';
   run.finishedAt = now();
+  await closeTab();
   await save();
 }
 
@@ -200,7 +193,7 @@ async function step(text) {
   await save();
 }
 
-// ---------- tab plumbing ----------
+// ---------- background tab and requests ----------
 
 async function getTab() {
   if (run.tabId == null) return null;
@@ -209,7 +202,7 @@ async function getTab() {
 
 async function requireTab() {
   const tab = await getTab();
-  if (!tab) throw new Halt('The stafftools tab was closed.');
+  if (!tab) throw new Halt('The background stafftools tab was closed.');
   return tab;
 }
 
@@ -228,180 +221,77 @@ function ctxFor(extra) {
   return { org: run.org, repo: run.repo, config: run.config, mode: run.mode, confirmed: run.confirmed === true, ...extra };
 }
 
-// Run an action in the page. Returns {kind:'lost'} if the document went away mid-call.
+// Run an action in the background tab. Returns {kind:'lost'} if the document went away mid-call.
 async function call(action, extra) {
   const target = { tabId: run.tabId, frameIds: [0] };
   const ctx = ctxFor(extra);
+  // One action can involve up to three requests.
+  const limit = run.config.timing.pageTimeoutMs * 4 + 15000;
   const invoke = () => withTimeout(chrome.scripting.executeScript({
     target, args: [action, ctx],
     func: (a, c) => (globalThis.LfsPage ? globalThis.LfsPage.run(a, c) : { kind: 'missing' }),
-  }), CALL_TIMEOUT_MS);
+  }), limit);
   try {
     let [res] = await invoke();
     if (res && res.result && res.result.kind === 'missing') {
-      await withTimeout(chrome.scripting.executeScript({ target, files: ['core.js', 'page.js'] }), CALL_TIMEOUT_MS);
+      await withTimeout(chrome.scripting.executeScript({ target, files: ['core.js', 'page.js'] }), 15000);
       [res] = await invoke();
     }
-    return (res && res.result) || { kind: 'lost', reason: 'No response from the page.' };
+    return (res && res.result) || { kind: 'lost', reason: 'No response from the background tab.' };
   } catch (e) {
-    if (e.message === 'timeout') throw new Halt('The page stopped responding. A browser dialog may be open in the stafftools tab.');
-    return { kind: 'lost', reason: `Could not access the page: ${e.message}` };
+    if (e.message === 'timeout') throw new Halt('The background stafftools tab stopped responding.');
+    return { kind: 'lost', reason: `Could not access the background tab: ${e.message}` };
   }
 }
 
-// Runs in the page's main world, only around one Delete click.
-function armNativeConfirm(id, pattern, benign, ttl) {
-  const root = document.documentElement;
-  root.removeAttribute('data-lfsx-native');
-  if (window.__lfsxDisarm) window.__lfsxDisarm();
-  const orig = { confirm: window.confirm, prompt: window.prompt, alert: window.alert };
-  const bad = new RegExp(pattern, 'i');
-  let used = false;
-  const record = (accepted, reason, message) => {
-    if (!accepted || !root.hasAttribute('data-lfsx-native')) root.setAttribute('data-lfsx-native', JSON.stringify({ accepted, reason, message: String(message || '').slice(0, 200) }));
-  };
-  const disarm = () => {
-    Object.assign(window, orig);
-    clearTimeout(timer);
-    delete window.__lfsxDisarm;
-  };
-  window.confirm = function (message) {
-    const text = String(message == null ? '' : message).replace(/\s+/g, ' ').trim();
-    const m = text.replace(new RegExp(benign, 'gi'), ' ').match(bad);
-    const ids = (text.match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi) || []).map((x) => x.toLowerCase());
-    let reason = '';
-    if (used) reason = 'a second confirmation prompt appeared';
-    else if (m) reason = `confirmation mentions "${m[0]}"`;
-    else if (ids.some((x) => x !== id)) reason = 'confirmation mentions a different object ID';
-    used = true;
-    record(!reason, reason, text);
-    return !reason;
-  };
-  window.prompt = function (message) { used = true; record(false, 'the prompt asks for typed input', message); return null; };
-  window.alert = function (message) { record(false, `the page showed an alert "${String(message).slice(0, 120)}"`, message); };
-  const timer = setTimeout(disarm, ttl);
-  window.__lfsxDisarm = disarm;
-}
-
-async function disarm() {
-  try {
-    await withTimeout(chrome.scripting.executeScript({
-      target: { tabId: run.tabId }, world: 'MAIN',
-      func: () => { if (window.__lfsxDisarm) window.__lfsxDisarm(); document.documentElement.removeAttribute('data-lfsx-native'); },
-    }), 3000);
-  } catch (e) { /* the hook expires by itself */ }
-}
-
-// Wait for a freshly loaded document and return its inspection.
-async function awaitDocument(prevDoc, id, allowFinish, opts = {}) {
-  const t = run.config.timing;
+// Wait for the single background tab to finish its only navigation.
+async function awaitHost() {
   const started = Date.now();
-  let forced = false;
-  let lastLost = '';
-  let idleSince = Date.now();
-  while (Date.now() - started < t.pageTimeoutMs) {
-    checkpoint(allowFinish);
+  while (Date.now() - started < run.config.timing.pageTimeoutMs) {
+    checkpoint();
     await sleep(POLL_MS);
     const tab = await requireTab();
-    if (tab.status !== 'complete' || tab.pendingUrl) { idleSince = Date.now(); continue; }
+    if (tab.status !== 'complete' || tab.pendingUrl) continue;
     if (!tab.url && Date.now() - started < 1500) continue;
     assertUrl(tab);
-    const obs = await call('inspect', { id });
-    if (obs.kind === 'lost') { lastLost = obs.reason; continue; }
-    const fresh = obs.doc !== prevDoc;
-    if (obs.pageError && !fresh && id) continue;
-    if (obs.pageError) {
-      if (obs.kind !== 'fatal' || !C.checkUrl(tab.url, run.org, run.repo).ok) return obs;
-      const later = await recheck(id, allowFinish);
-      if (later) return later;
-      continue;
-    }
-    const sameDocUpdate = !fresh && !opts.needNewDoc && obs.mutated && obs.oid === id && Date.now() - idleSince > t.settleMs;
-    if (fresh || (sameDocUpdate && !forced)) {
-      await wait(t.settleMs, allowFinish);
-      const again = await requireTab();
-      if (again.status !== 'complete') continue;
-      assertUrl(again);
-      const settled = await call('inspect', { id });
-      if (settled.kind === 'lost') continue;
-      if (!fresh && !['available', 'archived'].includes(settled.kind)) {
-        // An in-page update may still show old content; confirm with a full load.
-        forced = true;
-        await chrome.tabs.update(run.tabId, { url: C.pageUrl(run.org, run.repo, id) });
-        idleSince = Date.now();
-        continue;
-      }
-      let final = settled;
-      if (final.kind === 'ambiguous') {
-        final = await recheck(id, allowFinish);
-        if (!final) continue;
-      }
-      if (final.kind === 'wrong_oid') return { kind: 'fatal', reason: 'Searching did not open the expected ?oid= URL.' };
-      return final;
-    }
-    // The form did not produce a new document: load the same search URL directly.
-    if (id && !forced && Date.now() - idleSince > 2500) {
-      forced = true;
-      await chrome.tabs.update(run.tabId, { url: C.pageUrl(run.org, run.repo, id) });
-      idleSince = Date.now();
-    }
+    return;
   }
-  return { kind: 'transient', reason: lastLost || 'Timed out waiting for the page to load.' };
+  throw new Halt('Timed out opening the background stafftools tab.');
 }
 
-// Give late-rendering content a moment before giving up on a page.
-async function recheck(id, allowFinish) {
-  await wait(Math.min(1500, run.config.timing.settleMs * 4), allowFinish);
-  const tab = await requireTab();
-  if (tab.status !== 'complete') return null;
-  assertUrl(tab);
-  const obs = await call('inspect', { id });
-  return obs.kind === 'lost' ? null : obs;
+async function openTab() {
+  const tab = await getTab();
+  if (tab && C.checkUrl(tab.url, run.org, run.repo).ok) {
+    await awaitHost();
+  } else if (tab) {
+    await chrome.tabs.update(tab.id, { url: C.pageUrl(run.org, run.repo) });
+    await awaitHost();
+  } else {
+    const created = await chrome.tabs.create({ url: C.pageUrl(run.org, run.repo), active: false });
+    run.tabId = created.id;
+    await save();
+    try { await chrome.tabs.update(created.id, { autoDiscardable: false }); } catch (e) { /* optional */ }
+    await awaitHost();
+  }
+  return retrying(() => call('open', {}));
 }
 
-async function currentDoc() {
-  const tab = await requireTab();
-  if (!C.checkUrl(tab.url, run.org, run.repo).ok) return null;
-  const obs = await call('inspect', {});
-  return obs.doc || null;
-}
-
-async function loadDirect(id, allowFinish) {
-  const prev = await currentDoc();
-  await chrome.tabs.update(run.tabId, { url: C.pageUrl(run.org, run.repo, id) });
-  return awaitDocument(prev, id, allowFinish, { needNewDoc: true });
-}
-
-async function openTab(resuming) {
-  let tab = resuming ? await getTab() : null;
-  if (tab) return retrying(() => loadDirect(null));
-  tab = await chrome.tabs.create({ url: C.pageUrl(run.org, run.repo), active: false });
-  run.tabId = tab.id;
-  await save();
-  try { await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch (e) { /* optional */ }
-  let first = true;
-  return retrying(() => {
-    if (first) { first = false; return awaitDocument(null, null); }
-    return loadDirect(null);
-  });
-}
-
-async function doSearch(id, allowFinish, needNewDoc) {
-  const tab = await requireTab();
-  assertUrl(tab);
-  const res = await call('search', { id });
-  if (res.kind === 'fatal' || res.kind === 'transient') return res;
-  if (res.kind === 'lost') return loadDirect(id, allowFinish);
-  return awaitDocument(res.doc, id, allowFinish, { needNewDoc });
+async function closeTab() {
+  const tab = await getTab();
+  run.tabId = null;
+  // Leave the tab alone if the user has since taken it somewhere else.
+  if (tab && C.checkUrl(tab.url, run.org, run.repo).ok) {
+    try { await chrome.tabs.remove(tab.id); } catch (e) { /* already gone */ }
+  }
 }
 
 // Retry safe, read-only steps on transient errors.
 async function retrying(fn, allowFinish) {
-  let attempt = 0;
   for (;;) {
-    const obs = await fn(attempt++);
+    assertUrl(await requireTab());
+    const obs = await fn();
     if (obs.kind === 'fatal') throw new Halt(obs.reason);
-    if (obs.kind !== 'transient') { run.errors = 0; return obs; }
+    if (obs.kind !== 'transient' && obs.kind !== 'lost') { run.errors = 0; return obs; }
     run.errors++;
     const max = run.config.limits.maxConsecutiveErrors;
     if (run.errors >= max) throw new Halt(`Stopped after ${run.errors} consecutive error(s). Last error: ${obs.reason}`);
@@ -412,9 +302,7 @@ async function retrying(fn, allowFinish) {
   }
 }
 
-function lookup(id, allowFinish, needNewDoc) {
-  return retrying((attempt) => (attempt === 0 ? doSearch(id, allowFinish, needNewDoc) : loadDirect(id, allowFinish)), allowFinish);
-}
+const lookup = (id, allowFinish) => retrying(() => call('search', { id }), allowFinish);
 
 // ---------- the run ----------
 
@@ -424,15 +312,15 @@ async function record(id, status, fields) {
   run.inflight = null;
 }
 
-async function drive(resuming) {
+async function drive() {
   await step('Opening repository page');
-  await openTab(resuming);
+  await openTab();
   const t = run.config.timing;
   while (run.index < run.ids.length) {
     checkpoint();
     const id = run.ids[run.index];
     await step('Searching');
-    const obs = await lookup(id, false, false);
+    const obs = await lookup(id, false);
 
     if (run.inflight && run.inflight.id === id) {
       if (obs.kind === 'archived') {
@@ -456,6 +344,7 @@ async function drive(resuming) {
   run.step = '';
   run.message = 'Run complete.';
   run.finishedAt = now();
+  await closeTab();
   await save();
 
   async function afterObject() {
@@ -475,67 +364,34 @@ async function deleteOne(id, obs) {
   const t = run.config.timing;
   await wait(t.delayBetweenActionsMs);
   assertUrl(await requireTab());
-  await withTimeout(chrome.scripting.executeScript({
-    target: { tabId: run.tabId }, world: 'MAIN', func: armNativeConfirm,
-    args: [id, C.FORBIDDEN_CONFIRM_RE.source, C.BENIGN_CONFIRM_RE.source, t.deleteTimeoutMs + 5000],
-  }), CALL_TIMEOUT_MS);
-  checkpoint();
 
-  // Persist intent before clicking so a crash can never hide an issued Delete.
+  // Persist intent before submitting so a crash can never hide an issued Delete.
   run.inflight = { id, before: obs.state };
   await step('Deleting');
-  if (request) { run.inflight = null; await disarm(); checkpoint(); }
+  if (request) { run.inflight = null; checkpoint(); }
 
-  let note = '';
-  try {
-    const res = await call('delete', { id, doc: obs.doc });
-    if (res.kind === 'fatal') { run.inflight = null; throw new Halt(res.reason); }
-    note = await awaitDeleteOutcome(id, obs.doc);
-  } finally {
-    await disarm();
+  const res = await call('delete', { id, doc: obs.doc });
+  if (res.kind === 'fatal') {
+    if (res.sent === false) run.inflight = null;
+    throw new Halt(res.reason);
   }
+  const success = C.lower(run.config.text.successFlash);
+  const flash = (res.flashes || []).find((f) => C.lower(f).includes(success));
+  const problem = res.reason || (res.errors && res.errors.length ? `Page error: ${res.errors[0]}` : '');
+  const note = `${flash || 'Verified Archived.'}${res.confirmed ? ' Confirmed the page prompt.' : ''}`;
 
   await step('Verifying');
   let last;
   for (let i = 0; i < run.config.limits.verifyAttempts; i++) {
     await wait(i === 0 ? t.delayBetweenActionsMs : t.retryDelayMs, true);
-    last = await lookup(id, true, true);
+    last = await lookup(id, true);
     if (last.kind === 'archived') {
-      await record(id, 'deleted', { before: obs.state, after: last.state, detail: note || 'Verified Archived.' });
+      await record(id, 'deleted', { before: obs.state, after: last.state, detail: note });
       return;
     }
     if (last.kind !== 'available') break;
   }
-  const e = new Halt(`Deletion could not be verified: ${last.kind === 'available' ? 'the object is still Available' : last.reason}${note ? ` (${note})` : ''}`);
+  const e = new Halt(`Deletion could not be verified: ${last.kind === 'available' ? 'the object is still Available' : last.reason}${problem ? ` (${problem})` : ''}`);
   e.after = last.state || '';
   throw e;
-}
-
-async function awaitDeleteOutcome(id, doc) {
-  const t = run.config.timing;
-  const success = C.lower(run.config.text.successFlash);
-  let end = Date.now() + t.deleteTimeoutMs;
-  let confirmed = false;
-  let newDocAt = 0;
-  while (Date.now() < end) {
-    checkpoint(true);
-    await sleep(POLL_MS);
-    const tab = await requireTab();
-    if (tab.status !== 'complete' || tab.pendingUrl) continue;
-    assertUrl(tab);
-    const r = await call('pollDelete', { id });
-    if (r.kind === 'lost') continue;
-    if (r.kind === 'fatal') throw new Halt(r.reason);
-    if (r.pageError) return r.reason;
-    if ((r.confirmed || (r.native && r.native.accepted)) && !confirmed) { confirmed = true; end = Date.now() + t.deleteTimeoutMs; }
-    const flash = (r.flashes || []).find((f) => C.lower(f).includes(success));
-    const suffix = confirmed ? ' Confirmed the page prompt.' : '';
-    if (r.kind === 'archived') return `${flash || 'Verified Archived.'}${suffix}`;
-    if (r.errors && r.errors.length) return `Page error: ${r.errors[0]}`;
-    if (r.doc !== doc) {
-      if (!newDocAt) newDocAt = Date.now();
-      if (Date.now() - newDocAt >= t.settleMs) return flash || '';
-    }
-  }
-  return 'No immediate result after Delete.';
 }

@@ -91,7 +91,7 @@ $('setup').addEventListener('submit', async (e) => {
   validate();
 });
 
-for (const [id, type] of [['pause', 'pause'], ['resume', 'resume'], ['stop', 'stop'], ['show', 'showTab'], ['clear', 'clear']]) {
+for (const [id, type] of [['pause', 'pause'], ['resume', 'resume'], ['stop', 'stop'], ['clear', 'clear']]) {
   $(id).addEventListener('click', () => act({ type }));
 }
 
