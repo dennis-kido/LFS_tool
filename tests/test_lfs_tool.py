@@ -17,11 +17,16 @@ from lfs_tool.pipeline import process_file
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "samples"
 
-OID_A = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-OID_B = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-OID_C = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-OID_D = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-OID_E = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+SHA_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+SHA_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+SHA_C = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+SHA_D = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+SHA_E = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+OID_A = "sha256:" + SHA_A
+OID_B = "sha256:" + SHA_B
+OID_C = "sha256:" + SHA_C
+OID_D = "sha256:" + SHA_D
+OID_E = "sha256:" + SHA_E
 
 
 class DetectFormatTests(unittest.TestCase):
@@ -106,11 +111,18 @@ class ExtractTests(unittest.TestCase):
             f"oid {OID_A}\n"
             "size 12044\n"
         )
-        self.assertEqual(extract_lfs_objects(text), [OID_A])
+        self.assertEqual(extract_lfs_objects(text), [SHA_A])
 
     def test_extracts_bare_sha256_and_hex(self) -> None:
-        text = f"{OID_C}\n{OID_D[7:]}\n"
-        self.assertEqual(extract_lfs_objects(text), [OID_C, OID_D])
+        text = f"{OID_C}\n{SHA_D}\n"
+        self.assertEqual(extract_lfs_objects(text), [SHA_C, SHA_D])
+
+    def test_strips_sha256_prefix_and_writes_64_lowercase_hex(self) -> None:
+        objects = extract_lfs_objects(f"oid {OID_A}\n{SHA_B.upper()}\n")
+        self.assertEqual(objects, [SHA_A, SHA_B])
+        for oid in objects:
+            self.assertRegex(oid, r"^[0-9a-f]{64}$")
+            self.assertNotIn("sha256:", oid)
 
     def test_deduplicates_and_keeps_first_seen_order(self) -> None:
         text = "\n".join(
@@ -118,18 +130,18 @@ class ExtractTests(unittest.TestCase):
                 OID_B,
                 OID_A,
                 "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-                OID_B[7:],
+                SHA_B,
                 OID_E,
             ]
         )
-        self.assertEqual(extract_lfs_objects(text), [OID_B, OID_A, OID_E])
+        self.assertEqual(extract_lfs_objects(text), [SHA_B, SHA_A, SHA_E])
 
     def test_ignores_40_character_git_shas_and_partial_hex(self) -> None:
         text = "commit 0123456789abcdef0123456789abcdef01234567\nshort deadbeef\n"
         self.assertEqual(extract_lfs_objects(text), [])
 
     def test_does_not_match_hex_inside_longer_tokens(self) -> None:
-        text = "ff" + OID_A[7:] + "aa"
+        text = "ff" + SHA_A + "aa"
         self.assertEqual(extract_lfs_objects(text), [])
 
 
@@ -138,12 +150,12 @@ class PipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = process_file(SAMPLES / "customer_with_headers.csv", tmp)
             self.assertEqual(result.detected_format, "csv")
-            self.assertEqual(result.objects, [OID_A, OID_B, OID_E])
+            self.assertEqual(result.objects, [SHA_A, SHA_B, SHA_E])
             self.assertTrue(result.converted_path.is_file())
-            self.assertEqual(
-                result.objects_path.read_text().splitlines(),
-                [OID_A, OID_B, OID_E],
-            )
+            listing_lines = result.objects_path.read_text().splitlines()
+            self.assertEqual(listing_lines, [SHA_A, SHA_B, SHA_E])
+            for line in listing_lines:
+                self.assertRegex(line, r"^[0-9a-f]{64}$")
             report = result.report_path.read_text()
             self.assertIn("detected_format: csv", report)
             self.assertIn("lfs_object_count: 3", report)
@@ -153,28 +165,28 @@ class PipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = process_file(SAMPLES / "customer_nested.json", tmp)
             self.assertEqual(result.detected_format, "json")
-            self.assertEqual(result.objects, [OID_A, OID_B, OID_E])
+            self.assertEqual(result.objects, [SHA_A, SHA_B, SHA_E])
 
     def test_txt_pipeline_deduplicates_pointers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             result = process_file(SAMPLES / "customer_pointers.txt", tmp)
             self.assertEqual(result.detected_format, "txt")
-            self.assertEqual(result.objects, [OID_A, OID_B])
+            self.assertEqual(result.objects, [SHA_A, SHA_B])
             listing = result.objects_path.read_text()
-            self.assertEqual(listing, f"{OID_A}\n{OID_B}\n")
+            self.assertEqual(listing, f"{SHA_A}\n{SHA_B}\n")
 
     def test_headerless_csv_and_array_json_samples(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             csv_result = process_file(SAMPLES / "customer_without_headers.csv", tmp)
             json_result = process_file(SAMPLES / "customer_array.json", tmp)
-            self.assertEqual(csv_result.objects, [OID_C, OID_D])
-            self.assertEqual(json_result.objects, [OID_C, OID_D])
+            self.assertEqual(csv_result.objects, [SHA_C, SHA_D])
+            self.assertEqual(json_result.objects, [SHA_C, SHA_D])
 
     def test_ndjson_sample(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             result = process_file(SAMPLES / "customer_ndjson.json", tmp)
             self.assertEqual(result.detected_format, "json")
-            self.assertEqual(result.objects, [OID_A, OID_B])
+            self.assertEqual(result.objects, [SHA_A, SHA_B])
 
 
 class CliTests(unittest.TestCase):
@@ -198,7 +210,10 @@ class CliTests(unittest.TestCase):
             self.assertIn("detected_format: txt", completed.stdout)
             self.assertIn("lfs_object_count: 3", completed.stdout)
             objects = Path(tmp, "customer_oids.lfs-objects.txt").read_text().splitlines()
-            self.assertEqual(objects, [OID_C, OID_D, OID_E])
+            self.assertEqual(objects, [SHA_C, SHA_D, SHA_E])
+            for line in objects:
+                self.assertRegex(line, r"^[0-9a-f]{64}$")
+                self.assertFalse(line.startswith("sha256:"))
             self.assertTrue(Path(tmp, "customer_oids.converted.txt").is_file())
             self.assertTrue(Path(tmp, "customer_oids.report.txt").is_file())
 

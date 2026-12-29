@@ -29,7 +29,7 @@ By default, output goes to `./lfs-output/`. For an input named `customer.csv` th
 | File | Contents |
 | --- | --- |
 | `customer.converted.txt` | Normalized plain-text form of the customer file |
-| `customer.lfs-objects.txt` | Unique LFS objects, one per line, first-seen order |
+| `customer.lfs-objects.txt` | Unique SHA-256 object IDs, one 64-character lowercase hex ID per line, first-seen order |
 | `customer.report.txt` | Detected format, source path, and object count |
 
 The same short report is printed to stdout.
@@ -63,7 +63,13 @@ An object is a SHA-256 Git LFS OID. These forms are recognized:
 - a bare `sha256:<64 hex>` token
 - a standalone 64-character hex digest
 
-Each object is written as `sha256:<64 lowercase hex>`. The same digest in different forms is one object. Order is first-seen.
+Each listed object is the SHA-256 digest only: exactly 64 lowercase hex characters, with no `sha256:` prefix. Example:
+
+```
+8e0bd09be886dbd3f03e2e0274de5a1088a7d736a15f5058b9e9fce233be901e
+```
+
+The same digest in different source forms is one object. Order is first-seen.
 
 ## Samples and tests
 

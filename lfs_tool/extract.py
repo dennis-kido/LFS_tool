@@ -15,15 +15,16 @@ OID_RE = re.compile(
 
 
 def extract_lfs_objects(text: str) -> list[str]:
-    """Return unique canonical OIDs in first-seen order.
+    """Return unique SHA-256 object IDs in first-seen order.
 
-    Each object is written as ``sha256:<64 lowercase hex>``. The same digest
-    found as a pointer, a ``sha256:`` token, or a bare hex string is one object.
+    Each object is written as exactly 64 lowercase hex characters. Any
+    ``sha256:`` prefix is stripped. The same digest found as a pointer, a
+    ``sha256:`` token, or a bare hex string is one object.
     """
     seen: set[str] = set()
     objects: list[str] = []
     for match in OID_RE.finditer(text):
-        oid = "sha256:" + match.group(1).lower()
+        oid = match.group(1).lower()
         if oid in seen:
             continue
         seen.add(oid)
