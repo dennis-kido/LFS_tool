@@ -112,7 +112,7 @@ test('purge rules', () => {
     assert.ok(C.isForbiddenAction(C.PURGE.label, mode));
     assert.notEqual(C.confirmProblem(C.PURGE.question, A, mode), '');
   }
-  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'purge.html'), 'utf8');
   assert.equal((html.match(/type="checkbox"/g) || []).length, C.PURGE.acknowledgements);
   const ok = { status: 200, expectedPage: true, messages: [], errors: [] };
   assert.equal(C.purgeOutcome(ok), 'unknown');
@@ -150,7 +150,6 @@ test('docs link points at the published guide', () => {
   assert.ok(read('guide.html').includes('id="use"'));
   assert.ok(read('index.html').includes('href="guide.html"'));
   assert.match(read('.github/workflows/pages.yml'), /cp .*guide\.html/);
-  assert.match(read('.github/workflows/pages.yml'), /cp extension\/core\.js/);
 });
 
 test('manifest is minimal and closed to websites', () => {
@@ -158,7 +157,7 @@ test('manifest is minimal and closed to websites', () => {
   const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   assert.equal(m.manifest_version, 3);
   assert.deepEqual(m.permissions, ['storage', 'scripting']);
-  assert.deepEqual(m.host_permissions, ['https://admin.github.com/*']);
+  assert.deepEqual(m.host_permissions, ['https://admin.github.com/*', `${C.SITE_ORIGIN}/*`]);
   for (const k of ['externally_connectable', 'web_accessible_resources', 'optional_permissions']) assert.equal(m[k], undefined);
   assert.deepEqual(m.content_scripts, [{ matches: [`${C.SITE_ORIGIN}/*`], js: ['bridge.js'], run_at: 'document_start' }]);
   assert.equal(C.SITE_ORIGIN, `https://${fs.readFileSync(path.join(dir, '..', 'CNAME'), 'utf8').trim()}`);

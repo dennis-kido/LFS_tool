@@ -135,7 +135,7 @@
         </ol>
         <p class="muted">
           The extraction page won't replace a run that is in progress. If it
-          says the extension was not found after you installed or updated it,
+          asks you to install or update the extension when you already have,
           reload the extraction page.
         </p>
         <p class="note">
@@ -246,17 +246,16 @@
           including forks that share it. The extension can't undo a purge.
         </p>
         <ol>
-          <li>On the extraction page, click <strong>Purge all</strong>. You don't need to upload a file.</li>
+          <li>On the extraction page, click <strong>Purge all</strong>. You don't need to upload a file. A small extension window opens.</li>
           <li>Paste the <strong>Repository link</strong> and check the <code>org/repo</code> shown below it.</li>
-          <li>Tick the three boxes about the requester's role, permanent deletion and forks, then click <strong>Continue in extension</strong>.</li>
-          <li>In the extension tab, check the target repository, type the full <code>org/repo</code> exactly as shown, and click <strong>Purge all LFS objects</strong>.</li>
+          <li>Tick the three boxes about the requester's role, permanent deletion and forks.</li>
+          <li>Click <strong>Purge</strong>. The purge starts right away, with no further confirmation.</li>
         </ol>
         <p class="muted">
-          The website can't start a purge by itself. Nothing is sent until you
-          confirm in the extension, and an unconfirmed request expires after
-          15 minutes. If the extension is showing an earlier run, click
-          <strong>New run</strong> to see the request. Purge all needs
-          extension version 1.8.0 or later; see <a href="#install">Install the extension</a>.
+          The prompt belongs to the extension, so the website can't fill it in
+          or start a purge. The result appears in the same window and is also
+          kept on the extension's main screen. Purge all needs extension
+          version 1.9.0 or later; see <a href="#install">Install the extension</a>.
         </p>
         <p>
           The extension finds <strong>Purge LFS objects</strong> in the Danger

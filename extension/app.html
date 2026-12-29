@@ -20,19 +20,6 @@
 
   <p id="handoff" class="banner" role="status" hidden></p>
 
-  <section id="purge-ask" class="card" hidden>
-    <h2>Confirm purge of all LFS objects</h2>
-    <p class="purge-target">Target repository: <strong id="p-repo"></strong></p>
-    <p class="banner error">This will submit <strong>Purge LFS objects</strong> once on stafftools, removing all LFS objects from this repository's network. The extension cannot undo it.</p>
-    <p class="muted">Nothing has been sent. Check that this is the repository you entered on the website.</p>
-    <label for="p-typed">Type <span id="p-name"></span> to confirm</label>
-    <input id="p-typed" autocomplete="off" spellcheck="false" autocapitalize="off">
-    <div class="row">
-      <button id="p-go" class="danger solid" disabled>Purge all LFS objects</button>
-      <button id="p-cancel">Cancel</button>
-    </div>
-  </section>
-
   <form id="setup" class="card" autocomplete="off">
     <div class="repofield">
       <label for="repolink">Repository link</label>

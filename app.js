@@ -171,16 +171,22 @@
     handoffStatus.textContent = message;
   }
 
+  function showMissing(target) {
+    target.hidden = false;
+    target.className = "handoff-status error";
+    target.textContent = "Install or update the LFS Object Deleter extension in this Chrome profile to continue. ";
+    var link = document.createElement("a");
+    link.href = "guide.html#install";
+    link.textContent = "See how to install or update it";
+    target.appendChild(link);
+    target.appendChild(document.createTextNode(". If it is already installed, reload this page."));
+  }
+
   // The extension only accepts this while handling the user's click, so it is sent synchronously.
   useDeleter.addEventListener("click", function () {
     if (!current || !current.objectCount) return;
     if (!document.documentElement.hasAttribute("data-lfs-deleter")) {
-      showHandoff("The LFS Object Deleter extension was not found in this browser. ", "error");
-      var link = document.createElement("a");
-      link.href = "guide.html#install";
-      link.textContent = "See how to install it";
-      handoffStatus.appendChild(link);
-      handoffStatus.appendChild(document.createTextNode(", then reload this page."));
+      showMissing(handoffStatus);
       return;
     }
     showHandoff("Opening the LFS Object Deleter…", "");
@@ -199,108 +205,27 @@
     else showHandoff(String(result.error || "The IDs could not be sent."), "error");
   });
 
-  // Purge all. This page only collects the request; the extension asks for the final confirmation.
-  var purgeDialog = document.getElementById("purge-dialog");
-  var purgeLink = document.getElementById("purge-link");
-  var purgeRepo = document.getElementById("purge-repo");
+  // The purge prompt itself is an extension window. This page only asks for it to open.
   var purgeStatus = document.getElementById("purge-status");
-  var purgeDone = document.getElementById("purge-done");
-  var purgeContinue = document.getElementById("purge-continue");
-  var purgeChecks = Array.prototype.slice.call(purgeDialog.querySelectorAll('input[type="checkbox"]'));
-  var purgeTarget = "";
   var purgeTimer = null;
-  var checkedFor = "";
 
-  function showPurgeStatus(message, kind, linkText) {
+  function showPurge(message, kind) {
     purgeStatus.hidden = false;
     purgeStatus.className = "handoff-status " + kind;
     purgeStatus.textContent = message;
-    if (!linkText) return;
-    var link = document.createElement("a");
-    link.href = "guide.html#install";
-    link.textContent = linkText;
-    purgeStatus.appendChild(link);
-    purgeStatus.appendChild(document.createTextNode(", then reload this page."));
-  }
-
-  function extensionReady() {
-    var root = document.documentElement;
-    if (!root.hasAttribute("data-lfs-deleter")) {
-      showPurgeStatus("The LFS Object Deleter extension was not found in this browser. ", "error", "See how to install it");
-      return false;
-    }
-    if (!root.hasAttribute("data-lfs-deleter-purge")) {
-      showPurgeStatus("Your LFS Object Deleter extension is out of date. Purge all needs version 1.8.0 or later. ", "error", "See how to update it");
-      return false;
-    }
-    return true;
-  }
-
-  function tickedChecks() {
-    return purgeChecks.filter(function (box) { return box.checked; }).length;
-  }
-
-  function validatePurge() {
-    var parsed = window.LfsCore ? window.LfsCore.parseRepoLink(purgeLink.value) : { ok: false, error: "This page did not load fully. Reload it and try again." };
-    purgeRepo.className = "purge-repo";
-    if (parsed.ok) {
-      var name = document.createElement("strong");
-      name.textContent = parsed.org + "/" + parsed.repo;
-      purgeRepo.textContent = "Repository: ";
-      purgeRepo.appendChild(name);
-    } else if (purgeLink.value.trim() || !window.LfsCore) {
-      purgeRepo.className = "purge-repo bad";
-      purgeRepo.textContent = parsed.error;
-    } else {
-      purgeRepo.textContent = "Paste a GitHub or stafftools link, or type org/repo.";
-    }
-    purgeContinue.disabled = !!purgeTimer || !parsed.ok || tickedChecks() !== purgeChecks.length;
-    return parsed;
   }
 
   document.getElementById("open-purge").addEventListener("click", function () {
-    purgeLink.value = "";
-    checkedFor = "";
-    purgeChecks.forEach(function (box) { box.checked = false; });
-    purgeStatus.hidden = true;
-    purgeDone.hidden = true;
-    validatePurge();
-    extensionReady();
-    purgeDialog.showModal();
-    purgeLink.focus();
-  });
-
-  function targetName(parsed) {
-    return parsed.ok ? parsed.org + "/" + parsed.repo : "";
-  }
-
-  purgeLink.addEventListener("input", function () {
-    // Checks given for one repository do not carry over to another.
-    if (checkedFor && targetName(validatePurge()) !== checkedFor) {
-      purgeChecks.forEach(function (box) { box.checked = false; });
-      checkedFor = "";
+    clearTimeout(purgeTimer);
+    if (document.documentElement.getAttribute("data-lfs-deleter-purge") !== "window") {
+      showMissing(purgeStatus);
+      return;
     }
-    validatePurge();
-  });
-  purgeChecks.forEach(function (box) {
-    box.addEventListener("change", function () { checkedFor = targetName(validatePurge()); });
-  });
-  document.getElementById("purge-cancel").addEventListener("click", function () { purgeDialog.close(); });
-
-  purgeContinue.addEventListener("click", function () {
-    var parsed = validatePurge();
-    if (purgeContinue.disabled || !extensionReady()) return;
-    purgeTarget = parsed.org + "/" + parsed.repo;
-    showPurgeStatus("Opening the LFS Object Deleter…", "");
+    showPurge("Opening the purge window…", "");
     purgeTimer = setTimeout(function () {
-      purgeTimer = null;
-      showPurgeStatus("The extension did not respond. Reload this page and try again.", "error");
-      validatePurge();
+      showPurge("The extension did not respond. Reload this page and try again.", "error");
     }, 8000);
-    purgeContinue.disabled = true;
-    document.dispatchEvent(new CustomEvent("lfs-deleter:purge", {
-      detail: JSON.stringify({ link: purgeLink.value.trim(), acknowledged: tickedChecks() })
-    }));
+    document.dispatchEvent(new CustomEvent("lfs-deleter:open-purge", { detail: "open" }));
   });
 
   document.addEventListener("lfs-deleter:purge-result", function (event) {
@@ -312,14 +237,7 @@
     }
     if (!result) return;
     clearTimeout(purgeTimer);
-    purgeTimer = null;
-    validatePurge();
-    if (result.ok) {
-      purgeDialog.close();
-      purgeDone.hidden = false;
-      purgeDone.textContent = "The purge request for " + purgeTarget + " is waiting in the LFS Object Deleter tab. Nothing is purged until you confirm there.";
-    } else {
-      showPurgeStatus(String(result.error || "The purge request could not be sent."), "error");
-    }
+    if (result.ok) showPurge("The purge window is open.", "ok");
+    else showPurge(String(result.error || "The purge window could not be opened."), "error");
   });
 })();

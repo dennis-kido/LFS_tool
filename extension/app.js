@@ -6,7 +6,6 @@ let queue = null;
 let busy = false;
 let pace = null;
 let loaded = false;
-let purgeAsk = null; // purge request from the website, awaiting confirmation here
 let prefill = null; // IDs handed over by the website, waiting to fill the form
 
 const send = async (msg) => {
@@ -217,10 +216,6 @@ function applyPrefill() {
     $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. ${C.remainingIds(current, queue).length && ['completed', 'stopped'].includes(current.status) ? 'Finish or discard the remaining batch first, then click New run.' : ['completed', 'stopped'].includes(current.status) ? 'Download these results if you need them, then click New run.' : 'They will be filled in when you start a new run.'}`;
     return;
   }
-  if (purgeAsk) {
-    $('handoff').textContent = `${n} from the website ${prefill.count === 1 ? 'is' : 'are'} ready. Confirm or cancel this purge request first.`;
-    return;
-  }
   if ($('confirm').open) $('confirm').close('cancel');
   showError('');
   $('repolink').value = '';
@@ -231,35 +226,6 @@ function applyPrefill() {
   chrome.storage.session.remove('prefill');
   validate();
   $('repolink').focus();
-}
-
-// ---------- purge request handed over by the website ----------
-
-const purgeName = () => (purgeAsk ? `${purgeAsk.org}/${purgeAsk.repo}` : '');
-const syncPurge = () => { $('p-go').disabled = busy || !purgeAsk || $('p-typed').value !== purgeName(); };
-$('p-typed').addEventListener('input', syncPurge);
-$('p-go').addEventListener('click', async (e) => {
-  if (!e.isTrusted || busy || !purgeAsk || $('p-typed').value !== purgeName()) return;
-  const { key, org, repo } = purgeAsk;
-  const confirm = { repo: purgeName(), mode: 'purge', typed: $('p-typed').value };
-  busy = true;
-  syncPurge();
-  await act({ type: 'purge', key, org, repo, confirm });
-  busy = false;
-  syncPurge();
-});
-$('p-cancel').addEventListener('click', () => { if (purgeAsk) act({ type: 'cancelPurge', key: purgeAsk.key }); });
-
-function setPurgeAsk(next) {
-  const ask = next && C.purgeAskLive(next) ? next : null;
-  if ((ask && ask.key) === (purgeAsk && purgeAsk.key)) return;
-  purgeAsk = ask;
-  $('p-typed').value = '';
-  $('p-repo').textContent = $('p-name').textContent = purgeName();
-  $('handoff').hidden = true;
-  if (ask && $('confirm').open) $('confirm').close('cancel');
-  syncPurge();
-  if (loaded) render(current);
 }
 
 function renderPurge(run) {
@@ -290,13 +256,8 @@ function renderPurge(run) {
 function render(run) {
   current = run || null;
   loaded = true;
-  $('setup').hidden = !!run || !!purgeAsk;
-  $('purge-ask').hidden = !!run || !purgeAsk;
+  $('setup').hidden = !!run;
   $('progress').hidden = !run;
-  if (run && purgeAsk && Date.parse(run.startedAt) < purgeAsk.at) {
-    $('handoff').hidden = false;
-    $('handoff').textContent = `A purge request for ${purgeName()} is waiting. ${C.remainingIds(run, queue).length ? 'Finish or discard the remaining batch first, then click New run.' : 'Download these results if you need them, then click New run to review it.'}`;
-  }
   if (!run) {
     document.title = 'LFS Object Deleter';
     document.querySelector('input[name="mode"][value="dry"]').checked = true;
@@ -308,7 +269,7 @@ function render(run) {
   for (const id of ['bar', 'stats', 'results-title', 'results-wrap']) $(id).hidden = purging;
   $('count').parentElement.hidden = purging;
   $('purge-result').hidden = !purging;
-  if (purging) { renderPurge(run); if (!purgeAsk) applyPrefill(); return; }
+  if (purging) { renderPurge(run); applyPrefill(); return; }
   const s = C.summarize(run);
   const st = run.status;
   document.title = `${s.done}/${s.total} · LFS Object Deleter`;
@@ -365,7 +326,7 @@ function render(run) {
     tr.append(el('td', String(n)), el('td', r.id, 'id'), el('td', C.RESULT_LABELS[r.status], `res r-${r.status}`), el('td', r.detail));
     return tr;
   }));
-  if (!purgeAsk) applyPrefill();
+  applyPrefill();
 }
 
 async function loadSettings() {
@@ -393,11 +354,8 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (area === 'local' && ch.queue) queue = ch.queue.newValue || null;
   if (area === 'local' && ch.run) render(ch.run.newValue);
   else if (area === 'local' && ch.queue && current) render(current);
-  if (area === 'session' && ch.purgeAsk) setPurgeAsk(ch.purgeAsk.newValue);
   if (area === 'session' && ch.prefill && ch.prefill.newValue) { prefill = ch.prefill.newValue; applyPrefill(); }
 });
-chrome.storage.session.get(['prefill', 'purgeAsk']).then((d) => {
-  setPurgeAsk(d.purgeAsk);
-  if (d.prefill) { prefill = d.prefill; applyPrefill(); } });
+chrome.storage.session.get('prefill').then((d) => { if (d.prefill) { prefill = d.prefill; applyPrefill(); } });
 chrome.storage.local.get(['run', 'queue']).then((d) => { queue = d.queue || null; render(d.run); });
 loadSettings();
