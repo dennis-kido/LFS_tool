@@ -165,6 +165,42 @@
     return { ok: true, org, repo };
   }
 
+  // github.com paths whose first segment is a site section and never an owner.
+  const SITE_SECTIONS = new Set(['about', 'account', 'apps', 'codespaces', 'collections', 'contact', 'customer-stories', 'dashboard', 'enterprises', 'events', 'explore', 'features', 'issues', 'login', 'marketplace', 'new', 'notifications', 'organizations', 'orgs', 'pricing', 'pulls', 'search', 'security', 'settings', 'site', 'sponsors', 'stafftools', 'topics', 'trending', 'users']);
+
+  // Reads the owner and repository out of a pasted link. The link itself is never opened.
+  function parseRepoLink(input) {
+    const text = String(input || '').trim();
+    const bad = (error) => ({ ok: false, error: error || 'Paste a GitHub or stafftools repository link, or enter org/repo.' });
+    if (!text || /[\s\\]/.test(text)) return bad();
+    const done = (org, repo) => {
+      if (!org || !repo) return bad('That link does not include both an organisation and a repository.');
+      const r = validateRepo(org, repo.replace(/\.git$/i, ''));
+      return r.ok ? r : bad(`"${org}/${repo}" is not a valid organisation and repository.`);
+    };
+
+    // Clone addresses: git@github.com:org/repo.git and ssh://git@github.com/org/repo.git
+    let m = /^(?:ssh:\/\/git@github\.com\/|git@github\.com:)([^/]+)\/([^/]+)\/?$/i.exec(text);
+    if (m) return done(m[1], m[2]);
+
+    m = /^(?:https?:\/\/)?((?:www\.|admin\.)?github\.com)(?:\/([^?#]*))?(?:[?#].*)?$/i.exec(text);
+    if (m) {
+      const parts = (m[2] || '').split('/');
+      if (parts[parts.length - 1] === '') parts.pop();
+      if (parts.some((p) => p === '.' || p === '..')) return bad();
+      if (m[1].toLowerCase() === 'admin.github.com') {
+        if (parts[0] !== 'stafftools' || parts[1] !== 'repositories') return bad('Use a stafftools link that contains /stafftools/repositories/org/repo.');
+        return done(parts[2], parts[3]);
+      }
+      if (SITE_SECTIONS.has((parts[0] || '').toLowerCase())) return bad('That GitHub link does not point to a repository.');
+      return done(parts[0], parts[1]);
+    }
+    if (/^[a-z][a-z0-9+.-]*:\/\/|^[^/]*\.[^/]*\//i.test(text)) return bad('Only github.com and stafftools links are accepted.');
+
+    m = /^([^/]+)\/([^/]+)\/?$/.exec(text);
+    return m ? done(m[1], m[2]) : bad();
+  }
+
   function repoPath(org, repo) {
     return `/stafftools/repositories/${org}/${repo}`;
   }
@@ -312,7 +348,7 @@
   const api = {
     ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
-    norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo,
+    norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo, parseRepoLink,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,
   };
   root.LfsCore = api;

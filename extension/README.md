@@ -16,7 +16,7 @@ using the session you are already signed in with.
 The **Docs** link in the extension opens the full guide (`guide.html` on the website).
 
 
-1. Enter the organisation and repository.
+1. Paste a link into **Repository link**. It accepts `https://github.com/<org>/<repo>` (including deeper paths and `.git`), clone addresses such as `git@github.com:<org>/<repo>.git`, `https://admin.github.com/stafftools/repositories/<org>/<repo>/…` and plain `<org>/<repo>`. The parsed `org/repo` is shown below the box, and anything else is rejected. The pasted link is never opened.
 2. Click **Use with LFS Object Deleter** on the website to prefill the IDs, or paste or upload the `.txt` object list from LFS_tool: one bare 64-character lowercase SHA-256 ID per line. The tool handles up to 500 objects per run. Longer lists (up to 50,000 IDs) run in batches of 500; each later batch is started and confirmed by hand, and unfinished IDs are kept.
 3. Start with **Dry run**, which only searches. Then try **Delete** on one or two objects before a large batch.
 4. Delete mode requires all four confirmations before every run, including each later batch:
