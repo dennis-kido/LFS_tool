@@ -101,6 +101,28 @@ test('restore screening', () => {
   assert.deepEqual(C.restorableIds({ ...run, status: 'paused' }), []);
 });
 
+test('purge rules', () => {
+  const base = 'https://admin.github.com/stafftools/repositories/o/r';
+  for (const [t, m] of [['large_files/purge', 'post'], ['large_files', 'delete'], ['large_files/destroy_all', 'delete'], ['purge_lfs_objects', 'post']]) assert.equal(C.purgeTargetProblem(`${base}/${t}`, 'o', 'r', m), '', t);
+  for (const [t, m] of [['large_files', 'post'], ['large_files/restore', 'post'], ['large_files/disable', 'post'], ['large_files/123', 'delete'], [`large_files/${A}`, 'delete'], ['delete', 'delete'], ['large_files/purge?oid=1', 'post'], ['large_files/purge', 'put'], ['', 'delete']]) assert.notEqual(C.purgeTargetProblem(`${base}/${t}`, 'o', 'r', m), '', t);
+  assert.notEqual(C.purgeTargetProblem(`${base}x/large_files/purge`, 'o', 'r', 'post'), '');
+  assert.notEqual(C.purgeTargetProblem('https://example.com/stafftools/repositories/o/r/large_files/purge', 'o', 'r', 'post'), '');
+  assert.equal(C.actionFor('purge'), null);
+  for (const mode of ['delete', 'restore']) {
+    assert.ok(C.isForbiddenAction(C.PURGE.label, mode));
+    assert.notEqual(C.confirmProblem(C.PURGE.question, A, mode), '');
+  }
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app.html'), 'utf8');
+  assert.equal((html.match(/type="checkbox"/g) || []).length, C.PURGE.acknowledgements);
+  const ok = { status: 200, expectedPage: true, messages: [], errors: [] };
+  assert.equal(C.purgeOutcome(ok), 'unknown');
+  assert.equal(C.purgeOutcome({ ...ok, messages: ['Saved.'] }), 'unknown');
+  assert.equal(C.purgeOutcome({ ...ok, messages: ['LFS objects were not purged.'] }), 'unknown');
+  assert.equal(C.purgeOutcome({ ...ok, messages: ['LFS objects have been purged.'] }), 'reported');
+  assert.equal(C.purgeOutcome({ ...ok, expectedPage: false, messages: ['LFS objects have been purged.'] }), 'unknown');
+  assert.equal(C.purgeOutcome({ ...ok, status: 422 }), 'error');
+});
+
 test('config validation keeps safety limits', () => {
   assert.ok(C.mergeConfig(C.DEFAULT_CONFIG).ok);
   assert.deepEqual(C.mergeConfig({ timing: { settleMs: 400, deleteTimeoutMs: 10000 } }).config, C.DEFAULT_CONFIG);

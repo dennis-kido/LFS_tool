@@ -244,6 +244,59 @@
     return '';
   }
 
+  // ---------- Purge all: fixed wording, used only by the dedicated purge mode ----------
+
+  const PURGE = {
+    label: 'Purge LFS objects',
+    question: "Are you sure you want to remove all LFS objects from this repository's network?",
+    cancel: 'Cancel',
+    confirm: 'Delete LFS objects',
+    acknowledgements: 4,
+  };
+  const PURGE_OUTCOMES = {
+    not_sent: 'Not submitted',
+    reported: 'stafftools reported acceptance',
+    error: 'stafftools reported an error',
+    unknown: 'Outcome unknown',
+  };
+
+  // The purge form must post to a recognisable bulk LFS removal under this repository.
+  function purgeTargetProblem(target, org, repo, method) {
+    let u;
+    try { u = new URL(target); } catch (e) { return 'the purge form has an unreadable target URL'; }
+    if (u.origin !== ORIGIN || u.username || u.password) return 'the purge form targets another site';
+    const prefix = repoPath(org, repo).toLowerCase() + '/';
+    const path = u.pathname.toLowerCase().replace(/\/+$/, '');
+    if (!path.startsWith(prefix)) return `the purge form targets a URL outside this repository (${u.pathname})`;
+    const rest = path.slice(prefix.length);
+    const unclear = `the purge target ${u.pathname}${u.search} is not recognisable as a bulk LFS removal`;
+    if (u.search || !/^[a-z_-]+(\/[a-z_-]+)?$/.test(rest)) return unclear;
+    const words = rest.split(/[\/_-]+/).filter(Boolean);
+    const LFS = /^(large_?files?|lfs|media_blobs?|git_lfs)$/;
+    const joined = words.join('_');
+    if (!/(^|_)(large_?files?|lfs|media_blobs?)(_|$)/.test(joined) && !LFS.test(rest)) return unclear;
+    const REMOVE = ['purge', 'delete', 'destroy', 'remove', 'archive', 'clear', 'wipe', 'erase', 'expunge'];
+    const FILLER = ['large', 'file', 'files', 'largefile', 'largefiles', 'lfs', 'git', 'media', 'blob', 'blobs', 'object', 'objects', 'all', 'bulk', 'network', 'data', 'storage', 'contents', 'content'];
+    if (words.some((w) => !REMOVE.includes(w) && !FILLER.includes(w))) return unclear;
+    if (method !== 'post' && method !== 'delete') return unclear;
+    if (!words.some((w) => REMOVE.includes(w)) && method !== 'delete') return unclear;
+    return '';
+  }
+
+  // Classify what stafftools returned. Success is never inferred from an HTTP status alone.
+  function purgeOutcome(res) {
+    const messages = res.messages || [];
+    const errors = res.errors || [];
+    if (res.reason || res.challenge) return 'unknown';
+    if (res.status >= 400 || errors.length) return 'error';
+    if (!(res.status >= 200 && res.status < 300) || !res.expectedPage) return 'unknown';
+    const negative = /\b(fail\w*|error|unable|cannot|can't|couldn't|could not|not|denied|invalid|forbidden|refus\w*|reject\w*|sorry|wrong|try again|unauthori[sz]ed)\b/i;
+    if (messages.some((m) => negative.test(norm(m)))) return 'unknown';
+    const positive = /\b(purg(ed|ing)|deleted|deleting|removed|removing|archived|archiving|destroyed|queued|enqueued|scheduled|started|initiated|in progress|success\w*)\b/i;
+    const subject = /\b(lfs|large files?|objects?|files|purge|deletion|removal)\b/i;
+    return messages.some((m) => positive.test(m) && subject.test(m)) ? 'reported' : 'unknown';
+  }
+
   function mergeConfig(overrides) {
     const cfg = clone(DEFAULT_CONFIG);
     const errors = [];
@@ -338,6 +391,11 @@
 
   function toCsv(run) {
     const rows = [['index', 'repository', 'mode', 'object_id', 'result', 'state_before', 'state_after', 'detail', 'timestamp_utc']];
+    if (run.mode === 'purge') {
+      const p = run.purge || {};
+      const detail = [run.message, p.target && `Target: ${p.target}`, p.status && `HTTP ${p.status}`, p.page && `Page: ${p.page}`, ...(p.messages || []), p.excerpt].filter(Boolean).join(' | ');
+      rows.push([1, `${run.org}/${run.repo}`, run.mode, '', p.outcome || 'pending', '', '', detail, run.finishedAt || '']);
+    }
     run.ids.forEach((id, i) => {
       const r = run.results[i] || (run.issue && run.issue.id === id ? run.issue : { status: 'pending' });
       rows.push([i + 1, `${run.org}/${run.repo}`, run.mode, id, r.status, r.before, r.after, r.detail, r.at]);
@@ -349,6 +407,7 @@
     ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo, parseRepoLink,
+    PURGE, PURGE_OUTCOMES, purgeTargetProblem, purgeOutcome,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,
   };
   root.LfsCore = api;

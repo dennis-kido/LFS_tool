@@ -25,7 +25,7 @@ async function act(msg) {
 const fmt = (n) => n.toLocaleString('en-US');
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
 const VERBS = { dry: 'check', delete: 'delete', restore: 'restore' };
-const MODES = { dry: 'Dry run', delete: 'Delete mode', restore: 'Restore mode' };
+const MODES = { dry: 'Dry run', delete: 'Delete mode', restore: 'Restore mode', purge: 'Purge all mode' };
 
 function batchPlan(n, m) {
   if (n <= C.MAX_IDS) return '';
@@ -56,6 +56,16 @@ function validate() {
   const plan = parsed.ok ? batchPlan(parsed.ids.length, mode()) : '';
   $('batchinfo').textContent = plan;
   $('batchinfo').hidden = !plan;
+  const purging = mode() === 'purge';
+  $('idfield').hidden = purging;
+  $('purgeinfo').hidden = !purging;
+  if (purging) {
+    $('purgeinfo').textContent = `Purge all uses the Danger Zone control on stafftools to remove every LFS object from ${repo.ok ? `${repo.org}/${repo.repo}` : 'this repository'}'s network.${text.trim() ? ' The object IDs you entered are ignored.' : ''}`;
+    $('start').textContent = 'Review and purge all…';
+    $('start').className = 'danger solid';
+    $('start').disabled = busy || !repo.ok;
+    return { parsed, repo, text };
+  }
   const action = C.actionFor(mode());
   $('start').textContent = action ? `Review and ${action.verb}…` : 'Start dry run';
   $('start').className = mode() === 'delete' ? 'danger solid' : 'primary';
@@ -85,10 +95,15 @@ $('file').addEventListener('change', async (e) => {
 
 const boxes = [...$('confirm').querySelectorAll('input[type="checkbox"]')];
 // The extra acknowledgements apply to delete confirmations only.
-const allChecked = () => boxes.every((b) => b.checked || ($('c-delete-checks').hidden && $('c-delete-checks').contains(b)));
+let typedName = null; // set only while confirming a purge
+const allChecked = () => boxes.every((b) => b.checked || ($('c-delete-checks').hidden && $('c-delete-checks').contains(b)))
+  && (typedName === null || $('c-typed').value === typedName);
 
-function openDialog(isDelete = false) {
+function openDialog(isDelete = false, purgeName = null) {
   const d = $('confirm');
+  typedName = purgeName;
+  $('c-typed').value = '';
+  $('c-purge').hidden = $('c-purge-body').hidden = purgeName === null;
   $('c-delete-checks').hidden = !isDelete;
   d.classList.toggle('wide', isDelete);
   boxes.forEach((b) => { b.checked = false; });
@@ -115,11 +130,34 @@ function askConfirm(repo, total, m, replacing) {
   $('c-ok').className = m === 'delete' ? 'danger solid' : 'primary';
   return openDialog(m === 'delete');
 }
-boxes.forEach((b) => b.addEventListener('change', () => { $('c-ok').disabled = !allChecked(); }));
+const syncOk = () => { $('c-ok').disabled = !allChecked(); };
+boxes.forEach((b) => b.addEventListener('change', syncOk));
+$('c-typed').addEventListener('input', syncOk);
+// Enter in this field would otherwise press Cancel.
+$('c-typed').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+
+async function confirmPurge(repo) {
+  const name = `${repo.org}/${repo.repo}`;
+  $('c-title').textContent = 'Confirm purge of all LFS objects';
+  $('c-body').hidden = $('c-batch').hidden = $('c-note').hidden = true;
+  $('c-ack').textContent = 'I checked the repository and the number of objects.';
+  $('c-purge-repo').textContent = $('c-typed-name').textContent = name;
+  $('c-ok').textContent = 'Purge all LFS objects';
+  $('c-ok').className = 'danger solid';
+  if (!(await openDialog(true, name))) return;
+  const confirm = { repo: name, mode: 'purge', typed: $('c-typed').value, acknowledged: boxes.filter((b) => b.checked).length };
+  busy = true;
+  $('handoff').hidden = true;
+  validate();
+  await act({ type: 'purge', org: repo.org, repo: repo.repo, confirm });
+  busy = false;
+  validate();
+}
 
 $('setup').addEventListener('submit', async (e) => {
   e.preventDefault();
   const { parsed, repo, text } = validate();
+  if (mode() === 'purge') { if (repo.ok && !busy) await confirmPurge(repo); return; }
   if (!parsed.ok || !repo.ok || busy) return;
   const msg = { type: 'start', org: repo.org, repo: repo.repo, text, mode: mode() };
   if (C.actionFor(msg.mode)) {
@@ -228,6 +266,31 @@ function applyPrefill() {
   $('repolink').focus();
 }
 
+function renderPurge(run) {
+  const p = run.purge || {};
+  const running = run.status === 'running';
+  document.title = 'Purge all · LFS Object Deleter';
+  $('run-title').textContent = `${run.org}/${run.repo}`;
+  $('run-meta').textContent = `${MODES.purge} · started ${new Date(run.startedAt).toLocaleString()}`;
+  $('run-status').textContent = running ? 'running' : C.PURGE_OUTCOMES[p.outcome] || C.PURGE_OUTCOMES.unknown;
+  const bad = p.outcome === 'not_sent' || p.outcome === 'error';
+  $('run-status').className = `pill plain ${running ? 'running' : bad ? 'halted' : p.outcome === 'reported' ? 'running' : 'paused'}`;
+  $('current').textContent = running ? run.step || '' : '';
+  $('message').textContent = run.message || '';
+  $('message').hidden = !run.message;
+  $('message').className = `banner ${bad ? 'error' : p.outcome === 'reported' ? '' : 'warn'}`;
+  const rows = [];
+  if (p.target && p.sent) rows.push(['Request sent to', p.target]);
+  if (p.status) rows.push(['HTTP status', String(p.status)]);
+  if (p.page) rows.push([p.redirected ? 'Redirected to' : 'Reply from', p.page]);
+  if (p.title) rows.push(['Page title', p.title]);
+  if (p.status) rows.push(['Message', (p.messages || []).join(' · ') || 'No message found in the reply.']);
+  if (p.excerpt) rows.push(['Start of reply', p.excerpt]);
+  $('purge-result').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', k), el('dd', v)]));
+  for (const id of ['pause', 'resume', 'stop', 'restore', 'queue']) $(id).hidden = true;
+  $('clear').hidden = running;
+}
+
 function render(run) {
   current = run || null;
   loaded = true;
@@ -240,6 +303,11 @@ function render(run) {
     applyPrefill();
     return;
   }
+  const purging = run.mode === 'purge';
+  for (const id of ['bar', 'stats', 'results-title', 'results-wrap']) $(id).hidden = purging;
+  $('count').parentElement.hidden = purging;
+  $('purge-result').hidden = !purging;
+  if (purging) { renderPurge(run); applyPrefill(); return; }
   const s = C.summarize(run);
   const st = run.status;
   document.title = `${s.done}/${s.total} · LFS Object Deleter`;

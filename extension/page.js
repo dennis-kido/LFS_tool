@@ -504,6 +504,17 @@
     });
   }
 
+  // No per-object mode may send the request behind the purge dialog, whatever its URL.
+  function sharesPurgeTarget(plan) {
+    const mine = signature(plan.url, plan.fields);
+    return qsa(doc(), CONTROLS).some((b) => {
+      if (!b.form || !isSubmit(b)) return false;
+      const name = C.lower(b.tagName === 'INPUT' ? b.value : b.textContent);
+      if (name !== C.lower(C.PURGE.confirm) && name !== C.lower(C.PURGE.label)) return false;
+      return signature(formAction(b.form, b), formFields(b.form, b).fields) === mine;
+    });
+  }
+
   function planAction(el, ctx, row) {
     const problem = controlProblem(el, ctx);
     if (problem) return { problem };
@@ -512,6 +523,7 @@
     if (dialog) sub = dialogSubmission(el, dialog, ctx);
     if (!sub) return { problem: `the ${actLabel(ctx)} control has no form that can be submitted in the background` };
     if (!sub.problem && ctx.mode === 'restore' && sharesBulkTarget(sub, row)) return { problem: 'the Restore control submits the same request as a bulk action on this page' };
+    if (!sub.problem && sharesPurgeTarget(sub)) return { problem: `the ${actLabel(ctx)} control submits the same request as the Purge LFS objects action` };
     return sub;
   }
 
@@ -679,6 +691,252 @@
     return out({ kind: 'done', flashes: after.flashes || [], errors });
   }
 
+  // ---------- Purge all ----------
+  // Reachable only through the purge actions below, for a confirmed purge run.
+
+  const MODALS = 'dialog, details-dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], .Overlay, .Box-overlay, .modal, .modal-dialog';
+  const MODAL_LINKS = ['data-show-dialog-id', 'popovertarget', 'commandfor', 'aria-controls', 'data-dialog-id', 'data-target', 'data-bs-target', 'data-modal', 'data-modal-id', 'data-dialog', 'data-toggle-for', 'data-open', 'href'];
+  let purgeSent = false;
+
+  const rawText = (el) => C.norm(el.textContent);
+  const innermost = (list) => list.filter((el) => !list.some((o) => o !== el && el.contains(o)));
+  const outermost = (list) => list.filter((el) => !list.some((o) => o !== el && o.contains(el)));
+  const isOff = (el) => !!el.disabled || el.getAttribute('aria-disabled') === 'true' || el.classList.contains('disabled');
+  const inModal = (el) => !!el.closest(MODALS);
+
+  function dangerZone(trigger, search) {
+    const heads = textNodes(doc().body).filter((n) => /^danger zone:?$/i.test(C.norm(n.nodeValue))).map((n) => n.parentElement).filter((el) => !inModal(el) && !el.closest(CONTROLS));
+    if (heads.length !== 1) return { problem: heads.length ? 'more than one Danger Zone heading found' : 'no Danger Zone heading found' };
+    const head = heads[0];
+    if (!(head.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING)) return { problem: 'the purge control is outside the Danger Zone' };
+    // Another section heading between the two means the control belongs elsewhere.
+    const HEADINGS = 'h1, h2, h3, h4, h5, h6, .Box-title, [role="heading"]';
+    const between = qsa(doc().body, HEADINGS).filter((h) => visible(h) && !inModal(h) && !h.contains(head) && !head.contains(h)
+      && (head.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) && (h.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const rank = (h) => (/^H[1-6]$/.test(h.tagName) ? Number(h.tagName[1]) : 0);
+    const top = head.closest(HEADINGS);
+    if (between.some((h) => !(top && rank(top) && rank(h) > rank(top)) && !/purge|lfs|large files?/i.test(textOf(h)))) return { problem: 'the purge control is outside the Danger Zone' };
+    let zone = head.parentElement;
+    while (zone && !zone.contains(trigger)) zone = zone.parentElement;
+    if (!zone) return { problem: 'the purge control is outside the Danger Zone' };
+    if (zone === doc().body || zone.tagName === 'MAIN' || zone.contains(search.input)) {
+      // The heading sits beside its panel: accept only the panel right after it.
+      let block = head;
+      while (block.parentElement && block.parentElement !== zone && !block.nextElementSibling) block = block.parentElement;
+      zone = block.nextElementSibling;
+      if (!zone || !zone.contains(trigger) || zone.contains(search.input)) return { problem: 'the purge control is outside the Danger Zone' };
+    }
+    return { zone };
+  }
+
+  function findModal(trigger) {
+    const unwrap = (el) => (el.matches(MODALS) ? el : el.querySelector(MODALS) || el);
+    if (trigger.tagName === 'SUMMARY' && trigger.parentElement && trigger.parentElement.tagName === 'DETAILS') {
+      const found = outermost(qsa(trigger.parentElement, MODALS));
+      if (found.length > 1) return { problem: 'the purge control opens more than one dialog' };
+      return { modal: found[0] || trigger.parentElement };
+    }
+    const linked = new Set();
+    let declared = false;
+    for (const attr of MODAL_LINKS) {
+      const v = (trigger.getAttribute(attr) || '').trim();
+      if (!v || (attr === 'href' && !/^#[^#]/.test(v))) continue;
+      const hits = qsa(doc(), `[id="${CSS.escape(v.replace(/^#/, ''))}"]`);
+      if (hits.length > 1) return { problem: 'more than one dialog has the same identifier' };
+      if (!hits.length) { if (attr !== 'aria-controls') declared = true; continue; }
+      if (hits[0].contains(trigger)) return { problem: 'the purge control points to an unexpected dialog' };
+      linked.add(unwrap(hits[0]));
+    }
+    const code = (trigger.getAttribute('onclick') || '').match(/getElementById\(\s*['"]([^'"]+)['"]\s*\)/);
+    if (code) {
+      const hit = doc().getElementById(code[1]);
+      if (hit && !hit.contains(trigger)) linked.add(unwrap(hit)); else declared = true;
+    }
+    if (linked.size > 1) return { problem: 'the purge control opens more than one dialog' };
+    if (linked.size === 1) return { modal: [...linked][0] };
+    if (declared) return { problem: 'the dialog opened by the purge control is not in the page' };
+
+    // No explicit link: accept only the one dialog on the page that carries this title.
+    const titled = outermost(qsa(doc(), MODALS)).filter((d) => !d.contains(trigger) && hasPurgeTitle(d, true));
+    if (titled.length !== 1) return { problem: titled.length ? 'more than one "Purge LFS objects" dialog found' : 'could not find the "Purge LFS objects" dialog in the page' };
+    const id = titled[0].id;
+    if (id && qsa(doc(), CONTROLS).some((el) => el !== trigger && !titled[0].contains(el) && MODAL_LINKS.some((a) => (el.getAttribute(a) || '').replace(/^#/, '') === id))) {
+      return { problem: 'the purge dialog is opened by a different control' };
+    }
+    return { modal: titled[0] };
+  }
+
+  function hasPurgeTitle(modal, raw) {
+    const want = C.lower(C.PURGE.label);
+    const read = raw ? rawText : textOf;
+    if (C.lower(modal.getAttribute('aria-label')) === want) return true;
+    return qsa(modal, '*').some((el) => !SKIP_TAGS.has(el.tagName) && !el.closest(CONTROLS) && C.lower(rawText(el)) === want && (raw || (visible(el) && C.lower(read(el)) === want)));
+  }
+
+  function withRevealed(modal, fn) {
+    const saved = [];
+    for (let n = modal; n && n !== doc().documentElement; n = n.parentElement) {
+      saved.push([n, n.getAttribute('style'), n.getAttribute('hidden'), n.getAttribute('open')]);
+      n.removeAttribute('hidden');
+      if (n.tagName === 'DIALOG' || n.tagName === 'DETAILS') n.setAttribute('open', '');
+      if (styleOf(n).display === 'none') n.style.setProperty('display', 'block', 'important');
+      if (styleOf(n).visibility === 'hidden') n.style.setProperty('visibility', 'visible', 'important');
+    }
+    try { return fn(); } finally {
+      for (const [n, ...vals] of saved) ['style', 'hidden', 'open'].forEach((a, i) => (vals[i] == null ? n.removeAttribute(a) : n.setAttribute(a, vals[i])));
+    }
+  }
+
+  const isCsrf = (k) => k === cur.csrf.param || /^(authenticity_token|csrf[-_]?token|_csrf)$/i.test(k);
+
+  function purgeRequest(ok, ctx) {
+    const { form, url } = targetOf(ok);
+    let fields;
+    let enctype = 'application/x-www-form-urlencoded';
+    for (const holder of [ok, form].filter(Boolean)) {
+      if (CONFIRM_ATTRS.some((a) => holder.hasAttribute(a)) || holder.hasAttribute('onclick') || holder.hasAttribute('onsubmit')) return { problem: 'the purge form has an extra confirmation or script handler' };
+    }
+    if (form) {
+      if (formMethod(form, ok) !== 'post') return { problem: 'the purge form does not use POST' };
+      if (!form.getAttribute('action') && !ok.getAttribute('formaction')) return { problem: 'the purge form has no explicit target' };
+      const others = Array.from(form.elements).filter((el) => el !== ok && isSubmit(el));
+      if (others.length) return { problem: 'the purge form has more than one submit button' };
+      const got = formFields(form, ok);
+      if (got.hasFile) return { problem: 'the purge form contains a file' };
+      fields = got.fields;
+      enctype = (ok.getAttribute('formenctype') || form.getAttribute('enctype') || enctype).toLowerCase();
+      if (enctype !== 'application/x-www-form-urlencoded' && enctype !== 'multipart/form-data') return { problem: `unsupported form encoding ${enctype}` };
+    } else {
+      const method = (ok.getAttribute('data-method') || ok.getAttribute('data-turbo-method') || '').toLowerCase();
+      if (!url || !['post', 'delete'].includes(method)) return { problem: 'the "Delete LFS objects" button has no form that can be submitted in the background' };
+      fields = [[cur.csrf.param, cur.csrf.token || '']];
+      if (method === 'delete') fields.unshift(['_method', 'delete']);
+    }
+    if (!fields.some(([k, v]) => isCsrf(k) && v)) return { problem: 'the purge form has no CSRF token' };
+    const methods = fields.filter(([k]) => k === '_method');
+    if (methods.length > 1) return { problem: 'the purge form declares more than one method' };
+    const method = methods.length ? methods[0][1].toLowerCase() : 'post';
+    const problem = C.purgeTargetProblem(url, ctx.org, ctx.repo, method);
+    if (problem) return { problem };
+    for (const [k, v] of fields) {
+      if (isCsrf(k) || k === '_method' || k === 'utf8') continue;
+      if (C.findIds(v).length || /restore|unarchive|disable|rebuild|default|enable/i.test(`${k} ${v}`)) return { problem: `the purge form carries an unexpected value for "${k}"` };
+    }
+    // The same request behind any other control makes the target ambiguous.
+    const mine = signature(url, fields);
+    const shared = qsa(doc(), 'form').some((f) => {
+      if (f === form || formMethod(f) !== 'post') return false;
+      const subs = Array.from(f.elements).filter(isSubmit);
+      return (subs.length ? subs : [null]).some((b) => signature(formAction(f, b), formFields(f, b).fields) === mine);
+    }) || qsa(doc(), 'a[data-method], a[data-turbo-method]').some((a) => a !== ok && targetOf(a).url && new URL(targetOf(a).url).pathname === new URL(url).pathname);
+    if (shared) return { problem: 'another control on the page submits the same request' };
+    return { url, fields, enctype };
+  }
+
+  function readPurgeModal(trigger, modal, ctx) {
+    const P = C.PURGE;
+    return withRevealed(modal, () => {
+      const text = textOf(modal);
+      if (!hasPurgeTitle(modal)) return { problem: `the dialog is not titled "${P.label}"` };
+      if (!C.lower(text).includes(C.lower(P.question))) return { problem: `the dialog does not ask the expected question ("${text.slice(0, 140)}")` };
+      const extra = text.replace(new RegExp(P.question.replace(/[?.]/g, '\\$&'), 'i'), ' ').replace(BENIGN_PURGE, ' ');
+      const odd = extra.match(/\b(disabl\w*|rebuild\w*|restor\w*|transfer\w*)\b|\b(delet|remov|destroy|archiv)\w*\s+(this\s+|the\s+)?(repository|repo|account)\b/i);
+      if (odd || C.findIds(text).length) return { problem: `the dialog mentions something unexpected${odd ? ` ("${odd[0]}")` : ''}` };
+      if (qsa(modal, 'input, textarea, select').some((f) => !['hidden', 'submit', 'button', 'reset'].includes(f.type))) return { problem: 'the dialog asks for input' };
+      const list = controls(modal).filter((el) => el !== trigger);
+      const ok = list.filter((el) => labelIs(el, P.confirm));
+      const cancel = list.filter((el) => labelIs(el, P.cancel));
+      if (ok.length !== 1) return { problem: `expected one "${P.confirm}" button in the dialog, found ${ok.length}` };
+      if (cancel.length !== 1) return { problem: `expected one "${P.cancel}" button in the dialog, found ${cancel.length}` };
+      const submits = (el) => { const t = targetOf(el); return t.form ? formMethod(t.form, el) !== 'dialog' : !!t.url; };
+      if (submits(cancel[0])) return { problem: 'the Cancel button in the dialog submits a request' };
+      const stray = list.find((el) => el !== ok[0] && el !== cancel[0] && (submits(el) || !/^([×✕✖x]|close( dialog| modal)?|dismiss)?$/i.test(label(el))));
+      if (stray) return { problem: `the dialog has an unexpected "${label(stray).slice(0, 40)}" control` };
+      if (isOff(ok[0])) return { problem: `the "${P.confirm}" button is disabled` };
+      return purgeRequest(ok[0], ctx);
+    });
+  }
+  const BENIGN_PURGE = /\b(can|can't|cannot|could|couldn't|may|will|won't|able to|unable to)\s+(not\s+|never\s+|still\s+|always\s+)?(be\s+)?(later\s+)?restor\w*/gi;
+
+  function planPurge(ctx) {
+    const page = checkPage(ctx);
+    if (page.fail) return { problem: page.fail.reason };
+    if (page.status !== 200 || page.url.oid) return { problem: 'the repository page did not load as expected' };
+    const triggers = controls(doc().body).filter((el) => labelIs(el, C.PURGE.label) && !inModal(el));
+    if (triggers.length !== 1) return { problem: triggers.length ? `more than one "${C.PURGE.label}" control found` : `no "${C.PURGE.label}" control found` };
+    const trigger = triggers[0];
+    if (isOff(trigger)) return { problem: `the "${C.PURGE.label}" control is disabled` };
+    const zone = dangerZone(trigger, page.search);
+    if (zone.problem) return zone;
+    const direct = targetOf(trigger);
+    if (direct.form || (direct.url && trigger.tagName === 'A')) return { problem: `the "${C.PURGE.label}" control acts directly and opens no dialog` };
+    // Some dialogs are kept in a <template> until opened.
+    if (!cur.expanded) {
+      cur.expanded = true;
+      for (const t of qsa(doc(), 'template')) {
+        if (C.lower(t.content.textContent).includes(C.lower(C.PURGE.question))) t.replaceWith(doc().importNode(t.content, true));
+      }
+    }
+    const found = findModal(trigger);
+    return found.problem ? found : readPurgeModal(trigger, found.modal, ctx);
+  }
+
+  const purgeRefusal = (reason) => ({ kind: 'fatal', sent: false, reason: reason.replace(/,? then resume\./, '.') });
+  const mayPurge = (ctx) => ctx.mode === 'purge' && ctx.confirmed === true;
+
+  async function purgeInspect(ctx) {
+    if (!mayPurge(ctx)) return purgeRefusal('Refused: this is not a confirmed Purge all run.');
+    const fail = await get(C.pageUrl(ctx.org, ctx.repo), ctx);
+    if (fail) return purgeRefusal(fail.reason);
+    const plan = planPurge(ctx);
+    if (plan.problem) return purgeRefusal(plan.problem);
+    return { kind: 'ready', doc: cur.token, target: new URL(plan.url).pathname };
+  }
+
+  async function purgeSubmit(ctx) {
+    if (!mayPurge(ctx)) return purgeRefusal('Refused: this is not a confirmed Purge all run.');
+    if (purgeSent) return { kind: 'unknown', sent: true, reason: 'A purge was already submitted from this tab.' };
+    if (!cur || ctx.doc !== cur.token) return purgeRefusal('The inspected page is no longer available.');
+    const plan = planPurge(ctx);
+    if (plan.problem) return purgeRefusal(plan.problem);
+    const fixed = C.DEFAULT_CONFIG;
+    const before = flashes(fixed);
+    const referrer = cur.url;
+    let body;
+    if (plan.enctype === 'multipart/form-data') {
+      body = new FormData();
+      for (const [k, v] of plan.fields) body.append(k, v);
+    } else body = new URLSearchParams(plan.fields);
+    purgeSent = true;
+    drop();
+
+    const r = await request(plan.url, { method: 'POST', body, referrer, headers: { Accept: 'text/html' } }, ctx);
+    if (r.failed) return { kind: 'sent', sent: true, reason: r.failed };
+    const u = new URL(r.url);
+    const out = { kind: 'sent', sent: true, status: r.status, redirected: r.redirected, page: u.pathname + u.search, messages: [], errors: [] };
+    const where = C.checkUrl(r.url, ctx.org, ctx.repo);
+    const home = `${new URL(referrer).pathname.replace(/\/large_files\/?$/i, '')}`.toLowerCase();
+    const path = u.pathname.toLowerCase().replace(/\/+$/, '');
+    out.expectedPage = where.ok || path === home || path.startsWith(`${home}/`);
+    if (where.kind === 'login') out.challenge = true;
+    if (!/text\/html|application\/xhtml/i.test(r.type)) {
+      out.excerpt = C.norm(r.body).slice(0, 500);
+      if (r.mitigated) out.challenge = true;
+      return out;
+    }
+    // Read the reply as it is, whatever its status.
+    const fail = await load({ ...r, status: 200, mitigated: null }, ctx, true);
+    if (fail) return { ...out, reason: `The reply could not be read. ${fail.reason}` };
+    try {
+      if (r.mitigated || challenged()) out.challenge = true;
+      out.title = C.norm(doc().title).slice(0, 120);
+      out.messages = flashes(fixed).filter((f) => !before.includes(f)).slice(0, 5);
+      out.errors = flashes(fixed, fixed.selectors.errorFlash).filter((f) => !before.includes(f)).slice(0, 5);
+      if (!out.messages.length) out.excerpt = textOf(doc().querySelector('main') || doc().body).slice(0, 500);
+    } finally { drop(); }
+    return out;
+  }
+
   let queue = Promise.resolve();
   globalThis.LfsPage = {
     run(action, ctx) {
@@ -689,10 +947,12 @@
             case 'open': return await open(ctx);
             case 'search': return await search(ctx);
             case 'submit': return await submitAction(ctx);
+            case 'purgeInspect': return await purgeInspect(ctx);
+            case 'purgeSubmit': return await purgeSubmit(ctx);
             default: return { kind: 'fatal', sent: false, reason: `Unknown action ${action}` };
           }
         } catch (e) {
-          return { kind: 'fatal', sent: action === 'submit' && !cur, reason: `Page script error: ${e && e.message}` };
+          return { kind: 'fatal', sent: (action === 'submit' && !cur) || (action === 'purgeSubmit' && purgeSent), reason: `Page script error: ${e && e.message}` };
         }
       });
       queue = job;
