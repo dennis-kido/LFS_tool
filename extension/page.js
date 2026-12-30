@@ -636,6 +636,25 @@
     return (await get(C.pageUrl(ctx.org, ctx.repo), ctx)) || inspect({ ...ctx, id: null });
   }
 
+  // Read-only walk of the unfiltered large_files list. Nothing is clicked or submitted.
+  async function listPage(ctx) {
+    const url = ctx.url || C.pageUrl(ctx.org, ctx.repo);
+    const problem = C.listPageProblem(url, ctx.org, ctx.repo);
+    if (problem) return { kind: 'fatal', reason: problem };
+    const r = await request(url, { method: 'GET', headers: { Accept: 'text/html' } }, ctx);
+    if (r.failed) { drop(); return explainFailure(r, ctx); }
+    if (r.mitigated) return CHALLENGED;
+    const where = C.checkUrl(r.url, ctx.org, ctx.repo);
+    if (!where.ok) return { kind: 'fatal', reason: where.reason };
+    if (where.oid) return { kind: 'fatal', reason: 'The list request opened an object search instead of the full list.' };
+    if (r.status === 401 || r.status === 403) return { kind: 'fatal', reason: `Access denied (HTTP ${r.status}). Check that you are signed in to stafftools.` };
+    if (r.status === 429 || r.status >= 500) return { kind: 'transient', reason: `stafftools returned HTTP ${r.status}.` };
+    if (!/text\/html|application\/xhtml/i.test(r.type)) return { kind: 'fatal', reason: `Unexpected response from stafftools (HTTP ${r.status}, ${r.type || 'no content type'}).` };
+    const parsed = C.parseInventoryHtml(r.body, r.url, ctx.org, ctx.repo, { requireSize: !!ctx.requireSize });
+    if (!parsed.ok) return { kind: 'fatal', reason: parsed.error };
+    return { kind: 'listed', objects: parsed.objects, nextUrl: parsed.nextUrl, url: r.url };
+  }
+
   async function search(ctx) {
     if (!cur || checkPage(ctx).fail) {
       const opened = await open(ctx);
@@ -700,6 +719,7 @@
           switch (action) {
             case 'open': return await open(ctx);
             case 'search': return await search(ctx);
+            case 'list': return await listPage(ctx);
             case 'submit': return await submitAction(ctx);
             default: return { kind: 'fatal', sent: false, reason: `Unknown action ${action}` };
           }

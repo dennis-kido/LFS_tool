@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "LFS Object Deleter",
-  "version": "1.10.0",
-  "description": "Deletes or restores a confirmed list of Git LFS objects on the stafftools large_files page.",
+  "version": "1.11.0",
+  "description": "Deletes or restores a confirmed list of Git LFS objects, and lists a repository's LFS objects, on the stafftools large_files page.",
   "minimum_chrome_version": "111",
   "permissions": ["storage", "scripting"],
   "host_permissions": ["https://admin.github.com/*", "https://lfs-tool.denniskariuki.com/*"],

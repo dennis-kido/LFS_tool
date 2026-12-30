@@ -74,8 +74,56 @@
         <ol id="object-list" class="object-list"></ol>
         <p id="object-empty" class="muted" hidden>No Git LFS objects were found.</p>
       </section>
+
+      <section class="panel" aria-labelledby="inventory-heading">
+        <h2 id="inventory-heading">Repository LFS list</h2>
+        <p class="muted">
+          Read every page of a repository's stafftools large files list. The
+          Chrome extension uses your signed-in session. Nothing is deleted or restored.
+        </p>
+        <label class="repo-label" for="repo-link">Repository link</label>
+        <input
+          id="repo-link"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="repo-info"
+          placeholder="https://github.com/octo-org/octo-repo"
+        />
+        <p id="repo-info" class="repo-info" aria-live="polite"></p>
+        <div class="actions">
+          <button id="list-objects" type="button">LFS objects in a repository</button>
+          <button id="total-storage" type="button" class="secondary">
+            Total LFS storage used by a repository
+          </button>
+        </div>
+        <p id="inventory-status" class="handoff-status" role="status" hidden></p>
+        <div id="inventory-result" class="inventory-result" hidden>
+          <dl class="meta">
+            <div>
+              <dt>Repository</dt>
+              <dd id="inventory-repo"></dd>
+            </div>
+            <div>
+              <dt>Object count</dt>
+              <dd id="inventory-count"></dd>
+            </div>
+            <div id="inventory-size-wrap" hidden>
+              <dt>Total size</dt>
+              <dd id="inventory-size"></dd>
+            </div>
+          </dl>
+          <p id="inventory-note" class="muted"></p>
+          <div class="actions">
+            <button id="download-inventory" type="button" class="secondary" hidden>
+              Download object IDs
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
     <script src="lfs-core.js"></script>
+    <script src="extension/core.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

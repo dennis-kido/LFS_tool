@@ -21,6 +21,7 @@
         <nav class="toc" aria-label="Guide sections">
           <a href="#extract">Extract object IDs</a>
           <a href="#install">Install the extension</a>
+          <a href="#inventory">Repository LFS list</a>
           <a href="#use">Use the extension</a>
           <a href="#restore">Restore objects</a>
           <a href="#troubleshoot">If a run stops</a>
@@ -100,8 +101,44 @@
         </p>
       </section>
 
+      <section id="inventory" class="panel">
+        <h2>3. List a repository's LFS objects</h2>
+        <p>
+          The extraction page can also read a repository's stafftools large
+          files list. Install the extension first, and sign in to stafftools in
+          the same Chrome profile.
+        </p>
+        <ol>
+          <li>
+            Paste a repository link into <strong>Repository link</strong>. The
+            same kinds of link work as in the extension: a repository link, a
+            stafftools repository link, or <code>org/repo</code>.
+          </li>
+          <li>
+            Click <strong>LFS objects in a repository</strong> to walk every
+            page of the list. When it finishes, a TXT file downloads with one
+            bare 64-character object ID per line and no other text. Duplicate
+            IDs are kept once.
+          </li>
+          <li>
+            Click <strong>Total LFS storage used by a repository</strong> to
+            walk the same list and add up each object's size. The page shows
+            the object count and the total. If the list exposes an exact byte
+            size, that value is used. Otherwise the displayed size is read
+            (KB, MB, GB, and so on) with 1024-byte units, and the page says
+            the total came from those displayed sizes.
+          </li>
+        </ol>
+        <ul>
+          <li>Available objects are included. Archived objects in the same list are included in both the ID file and the size total.</li>
+          <li>The extension reads the list in the background. It follows <strong>Next</strong> until there is no next page, and it does not open a tab for each page.</li>
+          <li>Progress shows which page is being read. If a page fails, the walk stops and names that page. Objects from later pages are not dropped silently.</li>
+          <li>These actions never use Delete, Restore, Purge LFS objects, or Restore LFS objects.</li>
+        </ul>
+      </section>
+
       <section id="use" class="panel">
-        <h2>3. Use the extension</h2>
+        <h2>4. Use the extension</h2>
         <ol>
           <li>Sign in to stafftools in the same Chrome profile.</li>
           <li>Click the <strong>LFS Object Deleter</strong> icon in the toolbar.</li>
@@ -214,7 +251,7 @@
       </section>
 
       <section id="restore" class="panel">
-        <h2>4. Restore objects</h2>
+        <h2>5. Restore objects</h2>
         <ul>
           <li>
             <strong>Undo a finished delete run:</strong> click

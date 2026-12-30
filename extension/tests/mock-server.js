@@ -21,7 +21,18 @@ function createMock() {
     m.log = []; m.forbidden = []; m.deletes = []; m.restores = []; m.navigations = 0; m.failures = opts.failures || 0;
   };
   m.reset();
-  m.add = (n, state = 'Available', behavior = '') => { const id = fakeId(n); m.objects.set(id, { state, behavior }); return id; };
+  m.add = (n, state = 'Available', behavior = '', size) => {
+    const id = fakeId(n);
+    m.objects.set(id, { state, behavior, size: size == null ? 1000 + Number(n) || 1000 : size });
+    return id;
+  };
+
+  function humanSize(bytes) {
+    if (bytes < 1024) return `${bytes} Bytes`;
+    if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(bytes % 1024 ? 1 : 0)} KB`;
+    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+    return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  }
 
   function control(id, o) {
     const action = `${BASE}/${id}/archive`;
@@ -64,10 +75,30 @@ function createMock() {
       <div class="actions">${control(id, o)}</div></li>`;
   }
 
-  function page(oid, flash) {
+  function listRow(id, o) {
+    const size = o.size == null ? 1024 : o.size;
+    const shown = m.opts.exactSize ? `<span data-size="${size}">${humanSize(size)}</span>` : humanSize(size);
+    return `<li class="Box-row"><div><a href="${BASE}/${id}"><code>${id}</code></a>
+      <div class="meta"><span>Pushed by <a href="/stafftools/users/octocat">octocat</a></span><span>State: <span class="Label">${o.state}</span></span></div></div>
+      <div class="size">${shown}</div><div class="actions">${control(id, o)}</div></li>`;
+  }
+
+  function page(oid, flash, start) {
     const o = oid && m.objects.get(oid);
     let objects = '';
-    if (oid) {
+    if (!oid) {
+      const ids = [...m.objects.keys()].sort();
+      const from = start ? ids.findIndex((id) => id > start) : 0;
+      const pageSize = m.opts.pageSize || 50;
+      const slice = from < 0 ? [] : ids.slice(from, from + pageSize);
+      const rows = slice.map((id) => listRow(id, m.objects.get(id))).join('');
+      const extra = m.opts.duplicate && slice[0] ? listRow(slice[0], m.objects.get(slice[0])) : '';
+      const body = slice.length ? `<ul>${rows}${extra}</ul>` : '<div class="blankslate">No large files yet.</div>';
+      const next = slice.length >= pageSize ? `${BASE}?prev=${start || ''}&start=${slice[slice.length - 1]}` : '';
+      const back = start ? `<a href="${BASE}${m.opts.prevStart ? `?start=${m.opts.prevStart}` : ''}">Back</a>` : 'Back';
+      const paging = (start || next) ? `<div class="pagination">${back} | ${next ? `<a href="${next}">Next</a>` : 'Next'}</div>` : '';
+      objects = `<div class="Box"><div class="Box-header"><h3 class="Box-title">Objects</h3></div>${body}</div>${paging}`;
+    } else if (oid) {
       let inner;
       if (o) {
         const shown = o.behavior === 'wrongid' ? fakeId('other') : oid;
@@ -137,6 +168,8 @@ document.addEventListener('click', e => { const b = e.target.closest('button,sum
       }
       if (u.pathname !== BASE) return send(200, '<title>Other</title><h1>Some other stafftools page</h1>');
       const oid = u.searchParams.get('oid');
+      const start = u.searchParams.get('start');
+      if (!oid && m.opts.failStart && start === m.opts.failStart) return send(503, '<title>Unavailable</title>Service unavailable');
       if (oid && m.opts.challenge) return send(200, '<title>Verify</title><form id="challenge-form"><div class="g-recaptcha">check</div></form>');
       if (oid && m.opts.expire) m.opts.redirect = m.opts.expire;
       if (oid && m.opts.expire) return send(302, '', { location: m.opts.expire });
@@ -144,7 +177,7 @@ document.addEventListener('click', e => { const b = e.target.closest('button,sum
       if (oid && m.failures > 0) { m.failures--; return send(503, '<title>Unavailable</title>Service unavailable'); }
       const f = u.searchParams.get('f');
       const flash = f === 'ok' ? { text: 'File was archived successfully.' } : f === 'err' ? { cls: 'flash-error', text: 'Something went wrong.' } : null;
-      send(200, page(oid, flash));
+      send(200, page(oid, flash, start));
     });
   });
   return m;

@@ -345,11 +345,219 @@
     return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
   }
 
+  // Stafftools prints sizes with 1024-byte units. Exact bytes are used when the page exposes them.
+  const SIZE_UNITS = {
+    b: 1, byte: 1, bytes: 1,
+    kb: 1024, kib: 1024,
+    mb: 1024 ** 2, mib: 1024 ** 2,
+    gb: 1024 ** 3, gib: 1024 ** 3,
+    tb: 1024 ** 4, tib: 1024 ** 4,
+    pb: 1024 ** 5, pib: 1024 ** 5,
+  };
+  const SIZE_RE = /(\d+(?:\.\d+)?)\s*(bytes?|[kmgtp]i?b|b)\b/i;
+  const MAX_INVENTORY_PAGES = 10000;
+  const MAX_INVENTORY_OBJECTS = 200000;
+
+  function decodeEntities(text) {
+    return String(text || '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+  }
+
+  function htmlToText(html) {
+    return decodeEntities(String(html || '')
+      .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<[^>]+>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function parseSizeText(text) {
+    const raw = norm(text);
+    if (!raw) return null;
+    const exact = /(?:^|[^\d.])(\d+)\s*bytes?\b/i.exec(raw);
+    const human = SIZE_RE.exec(raw);
+    if (exact && (!human || /bytes?/i.test(human[2]))) {
+      return { bytes: Number(exact[1]), exact: true, label: `${exact[1]} bytes` };
+    }
+    if (!human) return null;
+    const unit = human[2].toLowerCase();
+    const factor = SIZE_UNITS[unit];
+    if (!factor) return null;
+    const amount = Number(human[1]);
+    if (!Number.isFinite(amount) || amount < 0) return null;
+    return { bytes: Math.round(amount * factor), exact: factor === 1, label: `${human[1]} ${human[2]}` };
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    const units = [['PB', 1024 ** 5], ['TB', 1024 ** 4], ['GB', 1024 ** 3], ['MB', 1024 ** 2], ['KB', 1024]];
+    for (const [name, size] of units) {
+      if (n >= size) {
+        const value = n / size;
+        const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+        return `${value.toFixed(digits).replace(/\.0+$/, '').replace(/(\.\d)0$/, '$1')} ${name}`;
+      }
+    }
+    return `${n} ${n === 1 ? 'byte' : 'bytes'}`;
+  }
+
+  function attr(tag, name) {
+    const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
+    return m ? decodeEntities(m[1] || m[2] || m[3] || '') : '';
+  }
+
+  function exactBytesNear(html, id) {
+    const around = String(html || '');
+    const at = around.toLowerCase().indexOf(id);
+    if (at < 0) return null;
+    const slice = around.slice(Math.max(0, at - 400), Math.min(around.length, at + 800));
+    const data = /\bdata-(?:byte-)?size\s*=\s*["']?(\d+)["']?/i.exec(slice);
+    if (data) return { bytes: Number(data[1]), exact: true, label: `${data[1]} bytes` };
+    const title = /\btitle\s*=\s*["']([^"']*\d[^"']*)["']/i.exec(slice);
+    if (title) {
+      const parsed = parseSizeText(title[1]);
+      if (parsed && parsed.exact) return parsed;
+    }
+    return null;
+  }
+
+  function listPageProblem(href, org, repo) {
+    const checked = checkUrl(href, org, repo);
+    if (!checked.ok) return checked.reason;
+    if (checked.oid) return 'The list page URL includes an object search.';
+    return '';
+  }
+
+  function resolveListUrl(href, base, org, repo) {
+    let url;
+    try { url = new URL(href, base); } catch (e) { return { ok: false, error: 'The Next link is not a readable URL.' }; }
+    url.hash = '';
+    const problem = listPageProblem(url.href, org, repo);
+    return problem ? { ok: false, error: problem } : { ok: true, url: url.href };
+  }
+
+  function nextPageUrl(html, pageUrl, org, repo) {
+    const source = String(html || '');
+    const links = [];
+    const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = re.exec(source))) {
+      const label = htmlToText(m[2]).replace(/^[←<«‹\s]+|[→>»›\s]+$/g, '');
+      if (!/^next$/i.test(label) && !/\brel\s*=\s*["']?next\b/i.test(m[1])) continue;
+      const href = attr(m[1], 'href');
+      if (!href || href.startsWith('#') || /^javascript:/i.test(href)) continue;
+      links.push(href);
+    }
+    if (!links.length) return { ok: true, url: null };
+    const resolved = [];
+    for (const href of links) {
+      const next = resolveListUrl(href, pageUrl, org, repo);
+      if (next.ok) resolved.push(next.url);
+    }
+    if (!resolved.length) return { ok: false, error: 'The Next link does not stay on this repository list.' };
+    const unique = [...new Set(resolved)];
+    if (unique.length !== 1) return { ok: false, error: 'More than one Next link was found on the list page.' };
+    return { ok: true, url: unique[0] };
+  }
+
+  function objectWindows(text) {
+    const ids = [];
+    const re = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi;
+    let m;
+    while ((m = re.exec(text))) ids.push({ id: m[0].toLowerCase(), start: m.index, end: m.index + 64 });
+    return ids.map((item, i) => ({
+      id: item.id,
+      before: text.slice(i ? ids[i - 1].end : 0, item.start),
+      after: text.slice(item.end, i + 1 < ids.length ? ids[i + 1].start : text.length),
+    }));
+  }
+
+  function rowSize(window, html, id) {
+    const exact = exactBytesNear(html, id);
+    if (exact) return exact;
+    return parseSizeText(window.after) || parseSizeText(window.before);
+  }
+
+  function rowState(window) {
+    const m = /\bState\s*:\s*([A-Za-z][A-Za-z ]{0,40}?)(?=\s+\d|\s+Delete\b|\s+Restore\b|\s+Pushed\b|$)/i.exec(`${window.after} ${window.before}`);
+    return m ? norm(m[1]).replace(/[.,]$/, '') : '';
+  }
+
+  // Reads one stafftools large_files list page. Pagination IDs in hrefs are ignored.
+  function parseInventoryHtml(html, pageUrl, org, repo, opts = {}) {
+    const source = String(html || '');
+    if (/input[^>]+type=["']password["']|challenge-form|g-recaptcha|h-captcha|cf-turnstile/i.test(source)) {
+      return { ok: false, error: 'stafftools asked for a sign-in, sudo confirmation or security check. Complete it yourself in stafftools, then try again.' };
+    }
+    const text = htmlToText(source);
+    if (!text) return { ok: false, error: 'The list page was empty.' };
+    const windows = objectWindows(text);
+    const objects = [];
+    const seen = new Set();
+    for (const window of windows) {
+      if (!/\bState\s*:/i.test(`${window.after} ${window.before}`) && !/\bPushed by\b|\bCopied from fork\b/i.test(`${window.after} ${window.before}`)) continue;
+      const size = rowSize(window, source, window.id);
+      if (opts.requireSize && !size) return { ok: false, error: `Could not read the size of object ${window.id}.` };
+      if (seen.has(window.id)) continue;
+      seen.add(window.id);
+      objects.push({
+        id: window.id,
+        state: rowState(window),
+        sizeBytes: size ? size.bytes : null,
+        sizeExact: !!(size && size.exact),
+        sizeLabel: size ? size.label : '',
+      });
+    }
+    if (!objects.length && !/no large files/i.test(text) && !windows.length) {
+      if (!/object id/i.test(text) && !/git lfs/i.test(text)) return { ok: false, error: 'This does not look like the stafftools large files list.' };
+    }
+    if (!objects.length && windows.length && !/no large files/i.test(text)) {
+      return { ok: false, error: 'Object IDs were found, but none looked like list rows.' };
+    }
+    const next = nextPageUrl(source, pageUrl, org, repo);
+    if (!next.ok) return next;
+    return { ok: true, objects, nextUrl: next.url, textSample: text.slice(0, 200) };
+  }
+
+  function inventoryText(ids) {
+    return ids.length ? `${ids.join('\n')}\n` : '';
+  }
+
+  function summarizeInventory(objects) {
+    const ids = [];
+    const seen = new Set();
+    let bytes = 0;
+    let exact = true;
+    let archived = 0;
+    for (const item of objects) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      ids.push(item.id);
+      if (item.sizeBytes == null) exact = false;
+      else {
+        bytes += item.sizeBytes;
+        if (!item.sizeExact) exact = false;
+      }
+      if (lower(item.state) === 'archived') archived++;
+    }
+    return { ids, count: ids.length, bytes, exact, archived, text: inventoryText(ids) };
+  }
+
   const api = {
     ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
-    DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE,
+    DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE, MAX_INVENTORY_PAGES, MAX_INVENTORY_OBJECTS,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo, parseRepoLink,
     pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,
+    parseSizeText, formatBytes, parseInventoryHtml, inventoryText, summarizeInventory, listPageProblem,
   };
   root.LfsCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

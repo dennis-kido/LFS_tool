@@ -147,5 +147,42 @@ test('manifest is minimal and closed to websites', () => {
       assert.doesNotMatch(src, /\.click\(|\.submit\(|requestSubmit|credentials: 'include'/, f);
     } else assert.doesNotMatch(src, /\bfetch\(/, f);
   }
-  assert.equal((fs.readFileSync(path.join(dir, 'background.js'), 'utf8').match(/tabs\.create/g) || []).length, 2);
+  assert.equal((fs.readFileSync(path.join(dir, 'background.js'), 'utf8').match(/tabs\.create/g) || []).length, 3);
+});
+
+test('parseSizeText and inventory HTML', () => {
+  assert.deepEqual(C.parseSizeText('98.5 KB'), { bytes: Math.round(98.5 * 1024), exact: false, label: '98.5 KB' });
+  assert.deepEqual(C.parseSizeText('2 MB'), { bytes: 2 * 1024 * 1024, exact: false, label: '2 MB' });
+  assert.deepEqual(C.parseSizeText('1.5 GB'), { bytes: Math.round(1.5 * 1024 ** 3), exact: false, label: '1.5 GB' });
+  assert.equal(C.parseSizeText('100864 bytes').exact, true);
+  assert.equal(C.parseSizeText('100864 bytes').bytes, 100864);
+  assert.equal(C.formatBytes(100864), '98.5 KB');
+
+  const page1 = fs.readFileSync(path.join(__dirname, 'fixtures', 'large-files-page1.html'), 'utf8');
+  const page2 = fs.readFileSync(path.join(__dirname, 'fixtures', 'large-files-page2.html'), 'utf8');
+  const base = 'https://admin.github.com/stafftools/repositories/example-org/example-repo/large_files';
+  const first = C.parseInventoryHtml(page1, base, 'example-org', 'example-repo', { requireSize: true });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.objects.length, 3);
+  assert.equal(first.objects[0].id, '0232a958b14e66906abe8fefe5451e7ef5cbef43c3316df5b43daadeeff3be6b');
+  assert.equal(first.objects[0].sizeBytes, Math.round(98.5 * 1024));
+  assert.equal(first.objects[1].state, 'Archived');
+  assert.equal(first.objects[2].sizeExact, true);
+  assert.equal(first.objects[2].sizeBytes, 2048);
+  assert.equal(first.nextUrl, `${base}?prev=&start=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`);
+  assert.equal(C.findIds(page1).includes('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'), true);
+  assert.equal(first.objects.some((o) => o.id.startsWith('bbbb')), false);
+
+  const second = C.parseInventoryHtml(page2, first.nextUrl, 'example-org', 'example-repo', { requireSize: true });
+  assert.equal(second.ok, true, second.error);
+  assert.equal(second.nextUrl, null);
+  assert.deepEqual(second.objects.map((o) => o.id), [
+    'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+    '0232a958b14e66906abe8fefe5451e7ef5cbef43c3316df5b43daadeeff3be6b',
+  ]);
+  const summary = C.summarizeInventory(first.objects.concat(second.objects));
+  assert.equal(summary.count, 4);
+  assert.equal(summary.archived, 1);
+  assert.equal(summary.text, `${summary.ids.join('\n')}\n`);
+  assert.match(summary.text, /^[0-9a-f]{64}(?:\n[0-9a-f]{64})*\n$/);
 });
