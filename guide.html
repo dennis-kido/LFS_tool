@@ -156,7 +156,9 @@
             If you came from the extraction page, the IDs are already filled
             in. Otherwise paste them, or click <strong>Upload .txt file</strong>
             and pick the downloaded file. Each line must be one 64-character lowercase
-            ID. The tool handles up to 500 objects per run, and longer lists are split into batches.
+            ID. Delete and restore process the whole list, in batches of up to
+            500, and continue automatically until every object is done. Dry-run
+            lists longer than 500 are split into batches.
           </li>
           <li>
             Leave <strong>Dry run</strong> selected and click
@@ -181,9 +183,10 @@
 
         <h3>Before you delete</h3>
         <p>
-          Every delete confirmation, including the one for each later batch,
-          asks you to tick all four of these boxes. The delete button stays
-          disabled until you do.
+          The delete confirmation asks you to tick all four of these boxes.
+          That one confirmation covers the whole list, including later batches
+          that continue automatically. The delete button stays disabled until
+          you tick every box.
         </p>
         <ul>
           <li>I checked the repository and the number of objects.</li>
@@ -205,22 +208,29 @@
           <li><strong>Download results (CSV)</strong> saves the outcome for every ID.</li>
         </ul>
         <p>
-          Each deletion takes a few seconds, so a full run of 500 objects takes roughly half an hour or more.
+          Each deletion or restore takes a few seconds, so a batch of 500 objects takes roughly half an hour or more. A longer list keeps going through later batches until it is finished.
         </p>
 
         <h3>Lists over 500 objects</h3>
         <p>
-          You can enter up to 50,000 IDs at once. The extension tells you it
-          will split them and processes the first 500. When that batch
-          finishes, click <strong>Start next batch</strong> and confirm again to
-          continue on the same repository in the same mode. Download each
-          batch's results before moving on if you need them.
+          You can enter up to 50,000 IDs at once. In Delete or Restore, the
+          confirmation covers the whole list. The extension then processes it
+          in batches of up to 500 and continues automatically until every
+          object is done. The screen shows which batch is running and progress
+          across the full list. Download the CSV when the run ends if you need
+          the per-object log.
         </p>
         <p>
-          The remaining IDs are kept if you reload the page or stop a batch.
-          After a stop, the next batch also picks up the objects that batch
-          didn't finish. Use <strong>Download remaining IDs</strong> to save
-          them or <strong>Discard remaining</strong> to drop them.
+          A dry run still processes 500 objects at a time. When that batch
+          finishes, click <strong>Start next batch</strong> and confirm again
+          to continue.
+        </p>
+        <p>
+          If you stop a run, the remaining IDs are kept, including objects the
+          current batch did not finish. Use <strong>Continue remaining</strong>
+          in Delete or Restore, or <strong>Start next batch</strong> in a dry
+          run. Use <strong>Download remaining IDs</strong> to save them or
+          <strong>Discard remaining</strong> to drop them.
         </p>
 
         <h3>Results</h3>
@@ -264,13 +274,17 @@
           <li>
             <strong>Restore a list:</strong> start a new run, paste the
             repository link and IDs, choose <strong>Restore</strong> and click
-            <strong>Review and restore…</strong>.
+            <strong>Review and restore…</strong>. A list longer than 500
+            objects is restored in batches of up to 500, and restore continues
+            automatically until the whole list is finished.
           </li>
         </ul>
         <p>
-          Either way you confirm the repository and count first. Restore runs
-          in the background with the same progress, controls and CSV log as a
-          delete run. The first time, try it on one or two objects.
+          Either way you confirm the repository and the full count first. The
+          confirmation says the whole list will be restored, in batches of 500
+          when the list is longer than that. Restore runs in the background
+          with the same progress, controls and CSV log as a delete run. The
+          first time, try it on one or two objects.
         </p>
       </section>
 

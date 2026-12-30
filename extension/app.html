@@ -27,7 +27,7 @@
       <p id="repoinfo" aria-live="polite"></p>
     </div>
     <label for="ids">Object IDs</label>
-    <p id="limit" class="muted">This tool handles up to 500 objects per run. Longer lists are split into batches.</p>
+    <p id="limit" class="muted">This tool handles up to 500 objects per run. Delete and restore continue through a longer list automatically, in batches of 500. Dry-run lists longer than 500 are split into batches.</p>
     <textarea id="ids" aria-describedby="limit" rows="8" spellcheck="false" placeholder="Paste one 64-character object ID per line"></textarea>
     <div class="row">
       <button type="button" id="upload">Upload .txt file</button><input id="file" type="file" accept=".txt,text/plain" hidden>
