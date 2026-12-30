@@ -37,10 +37,10 @@ Requests run in the background from one inactive stafftools tab, which is closed
 - Sends the same GET request as the "Object ID" search form.
 - **Available**: submits the **Delete** form in that object's row, with its CSRF token, searches the ID again, and counts it as deleted only when the state is **Archived**.
 - **Archived**: skips it as already deleted.
-- A recognised "not found" message: records it as not found.
-- Anything else stops the run.
+- A recognised "not found" message, or a GitHub **Page not found** (HTTP 404) response for that object's search: records it as not found and continues with the next object. The object is not present, so nothing is deleted.
+- Anything else stops the run. A 404 or a missing search box on the repository page, or on a response that is not that object's not-found lookup, still stops the run.
 
-A restore run works the other way round: it submits the per-object **Restore** form only for an **Archived** object, requires **Available** afterwards, and skips objects that are already Available. It refuses any request that matches a bulk control on the page.
+A restore run works the other way round: it submits the per-object **Restore** form only for an **Archived** object, requires **Available** afterwards, and skips objects that are already Available. If the search does not find the object, it records it as not found and continues. It refuses any request that matches a bulk control on the page.
 
 It also stops on login redirects, security challenges, pages outside the expected repository, a closed tab, and three errors in a row. An action is never submitted twice automatically. If a run stops after one was submitted, **Resume** searches that ID again first.
 

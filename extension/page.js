@@ -562,7 +562,11 @@
   function inspect(ctx) {
     const cfg = ctx.config;
     const page = checkPage(ctx);
-    if (page.fail) return page.fail;
+    if (page.fail) {
+      const missing = C.objectLookupNotFound(cur.status, doc().title, textOf(doc().body), cur.url, ctx.org, ctx.repo, ctx.id);
+      if (missing) return { kind: 'not_found', reason: missing };
+      return page.fail;
+    }
     const base = { doc: cur.token, oid: page.url.oid, flashes: flashes(cfg), errors: flashes(cfg, cfg.selectors.errorFlash) };
     if (!ctx.id) return { ...base, kind: 'ready' };
     if (page.url.oid !== ctx.id) return { ...base, kind: 'wrong_oid', reason: 'The page URL does not show the expected oid.' };

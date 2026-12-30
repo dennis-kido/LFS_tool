@@ -208,6 +208,16 @@
     return `${ORIGIN}${repoPath(org, repo)}/large_files${id ? `?oid=${id}` : ''}`;
   }
 
+  // A GitHub "Page not found" response for one object's ?oid= lookup. Other 404s stay unexpected.
+  function objectLookupNotFound(status, title, text, href, org, repo, id) {
+    if (!id || Number(status) !== 404) return '';
+    const where = checkUrl(href, org, repo);
+    if (!where.ok || (where.oid && where.oid !== id)) return '';
+    const blob = lower(`${title || ''} ${text || ''}`);
+    if (!/\bpage not found\b/.test(blob)) return '';
+    return 'This object is not present. Stafftools search returned HTTP 404 Page not found.';
+  }
+
   // Classify a URL relative to the expected repository page.
   function checkUrl(href, org, repo) {
     if (!href) return { ok: false, kind: 'offsite', reason: 'The tab left admin.github.com (possibly a login redirect).' };
@@ -556,7 +566,7 @@
     ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE, MAX_INVENTORY_PAGES, MAX_INVENTORY_OBJECTS,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo, parseRepoLink,
-    pageUrl, checkUrl, targetProblem, mergeConfig, summarize, toCsv,
+    pageUrl, checkUrl, objectLookupNotFound, targetProblem, mergeConfig, summarize, toCsv,
     parseSizeText, formatBytes, parseInventoryHtml, inventoryText, summarizeInventory, listPageProblem,
   };
   root.LfsCore = api;

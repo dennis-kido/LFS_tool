@@ -169,6 +169,13 @@ document.addEventListener('click', e => { const b = e.target.closest('button,sum
       if (u.pathname !== BASE) return send(200, '<title>Other</title><h1>Some other stafftools page</h1>');
       const oid = u.searchParams.get('oid');
       const start = u.searchParams.get('start');
+      if (!oid && m.opts.listMissing) return send(404, '<!doctype html><title>Page not found · GitHub</title><h1>Page not found</h1>');
+      if (oid && m.opts.missing === '404' && !m.objects.has(oid)) {
+        return send(404, '<!doctype html><title>Page not found · GitHub</title><h1>Page not found</h1><p>This is not the web page you are looking for.</p>');
+      }
+      if (oid && m.opts.missing === '404-other' && !m.objects.has(oid)) {
+        return send(404, '<!doctype html><title>Unavailable</title><h1>Something else went wrong</h1>');
+      }
       if (!oid && m.opts.failStart && start === m.opts.failStart) return send(503, '<title>Unavailable</title>Service unavailable');
       if (oid && m.opts.challenge) return send(200, '<title>Verify</title><form id="challenge-form"><div class="g-recaptcha">check</div></form>');
       if (oid && m.opts.expire) m.opts.redirect = m.opts.expire;
