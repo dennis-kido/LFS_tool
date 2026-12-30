@@ -267,7 +267,7 @@ function render(run) {
   $('message').className = `banner ${st === 'completed' ? 'ok' : st === 'halted' ? 'error' : 'warn'}`;
 
   const keys = [action ? action.done : 'found', action ? action.skipped : 'already_deleted', 'not_found', 'pending'];
-  for (const k of ['error', 'unverified']) if (s.counts[k]) keys.push(k);
+  for (const k of ['already_deleted', 'error', 'unverified']) if (s.counts[k] && !keys.includes(k)) keys.push(k);
   $('stats').replaceChildren(...keys.map((k) => {
     const d = el('div');
     d.dataset.key = k;

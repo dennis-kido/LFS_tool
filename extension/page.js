@@ -564,7 +564,7 @@
     const page = checkPage(ctx);
     if (page.fail) {
       const missing = C.objectLookupNotFound(cur.status, doc().title, textOf(doc().body), cur.url, ctx.org, ctx.repo, ctx.id);
-      if (missing) return { kind: 'not_found', reason: missing };
+      if (missing) return { kind: 'gone', reason: missing };
       return page.fail;
     }
     const base = { doc: cur.token, oid: page.url.oid, flashes: flashes(cfg), errors: flashes(cfg, cfg.selectors.errorFlash) };

@@ -14,7 +14,7 @@ CLI:
 python3 -m lfs_tool <customer-file>
 ```
 
-Chrome extension for deleting a list of objects on stafftools: see [extension/README.md](extension/README.md). If stafftools search does not find an object, including a Page not found response for that lookup, the run records it as not found and continues with the next object.
+Chrome extension for deleting a list of objects on stafftools: see [extension/README.md](extension/README.md). If stafftools returns Page not found for an object's lookup, the run records it as already deleted and continues with the next object. A recognised not-found search message is recorded as not found.
 
 The homepage can also ask the extension to walk every page of a repository's stafftools large files list:
 

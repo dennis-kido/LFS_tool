@@ -234,9 +234,9 @@
           <dt>Already available</dt>
           <dd>In a restore run, the object was already Available, so it was skipped.</dd>
           <dt>Already deleted</dt>
-          <dd>The object was already Archived, so it was skipped.</dd>
+          <dd>The object was already Archived, or stafftools returned Page not found for that object's lookup, so it was skipped. The run continues with the next object.</dd>
           <dt>Not found</dt>
-          <dd>The search reported that the object does not exist, or stafftools returned Page not found for that object's lookup. The object is not present, and the run continues with the next object.</dd>
+          <dd>The search reported that the object does not exist.</dd>
           <dt>Error</dt>
           <dd>The run stopped on this object before submitting Delete or Restore.</dd>
           <dt>Unverified</dt>
@@ -279,7 +279,7 @@
         <p>Read the message at the top of the run. To check an object yourself, open stafftools in another tab.</p>
         <ul>
           <li><strong>Login redirect, access denied or security check:</strong> open stafftools, sign in or complete the check yourself, then click <strong>Resume</strong>.</li>
-          <li><strong>Unexpected page:</strong> check the repository link and that you can open the page yourself. A Page not found result for one object's search is recorded as not found and does not stop the run. A missing repository page still stops it.</li>
+          <li><strong>Unexpected page:</strong> check the repository link and that you can open the page yourself. A Page not found result for one object's search is recorded as already deleted and does not stop the run. A missing repository page still stops it.</li>
           <li><strong>Repeated errors:</strong> stafftools may be slow or limiting requests. Wait a while, then resume.</li>
           <li>
             <strong>Unrecognised result, state or confirmation:</strong> the

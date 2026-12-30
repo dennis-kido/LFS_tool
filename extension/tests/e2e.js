@@ -266,16 +266,16 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await begin([gone, next]);
       const r = await settled();
       assert.equal(r.status, 'completed', r.message);
-      assert.deepEqual(statuses(r), ['not_found', 'deleted']);
+      assert.deepEqual(statuses(r), ['already_deleted', 'deleted']);
       assert.equal(r.results[0].id, gone);
-      assert.match(r.results[0].detail, /not present/);
+      assert.match(r.results[0].detail, /already deleted/);
       assert.match(r.results[0].detail, /HTTP 404/);
       assert.deepEqual(mock.deletes, [next]);
-      assert.match(await app.textContent('#results'), /Not found/);
-      assert.match(await app.textContent('#stats'), /Not found/);
+      assert.match(await app.textContent('#results'), /Already deleted/);
+      assert.match(await app.textContent('#stats'), /Already deleted/);
       const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
       const csv = fs.readFileSync(await dl.path(), 'utf8');
-      assert.match(csv, new RegExp(`${gone},not_found,.*,This object is not present`));
+      assert.match(csv, new RegExp(`${gone},already_deleted,.*,This object is already deleted`));
       assert.match(csv, new RegExp(`${next},deleted,`));
     });
 
@@ -286,8 +286,10 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await begin([gone, next], 'restore');
       const r = await settled();
       assert.equal(r.status, 'completed', r.message);
-      assert.deepEqual(statuses(r), ['not_found', 'restored']);
+      assert.deepEqual(statuses(r), ['already_deleted', 'restored']);
+      assert.match(r.results[0].detail, /already deleted/);
       assert.deepEqual(mock.restores, [next]);
+      assert.match(await app.textContent('#stats'), /Already deleted/);
     });
 
     await test('recovers from a transient error', async () => {

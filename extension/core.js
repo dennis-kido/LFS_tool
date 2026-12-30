@@ -215,7 +215,7 @@
     if (!where.ok || (where.oid && where.oid !== id)) return '';
     const blob = lower(`${title || ''} ${text || ''}`);
     if (!/\bpage not found\b/.test(blob)) return '';
-    return 'This object is not present. Stafftools search returned HTTP 404 Page not found.';
+    return 'This object is already deleted. Stafftools search returned HTTP 404 Page not found.';
   }
 
   // Classify a URL relative to the expected repository page.
