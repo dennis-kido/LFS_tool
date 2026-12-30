@@ -9,6 +9,8 @@ let queue = null; // later batches of a long list, stored apart so each step sta
 let loopActive = false;
 let request = null; // 'pause' | 'stop'
 let lock = Promise.resolve();
+let inventoryTabId = null;
+let inventoryBusy = false;
 
 class Halt extends Error {
   constructor(reason, status) { super(reason); this.status = status || 'error'; }
@@ -53,7 +55,7 @@ async function showApp() {
 }
 chrome.action.onClicked.addListener(showApp);
 
-const isActive = () => loopActive || !!(run && ['running', 'paused', 'halted'].includes(run.status));
+const isActive = () => loopActive || inventoryBusy || !!(run && ['running', 'paused', 'halted'].includes(run.status));
 
 // Prefill only. A handoff never starts, resumes or changes a run.
 async function handoff(text) {
@@ -74,9 +76,10 @@ function enqueue(fn, reply) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg && msg.type === 'handoff') {
+  if (msg && (msg.type === 'handoff' || msg.type === 'inventory')) {
     if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0 || sender.origin !== C.SITE_ORIGIN) return false;
-    return enqueue(() => handoff(msg.text), reply);
+    if (msg.type === 'handoff') return enqueue(() => handoff(msg.text), reply);
+    return enqueue(() => inventory(msg, sender.tab.id), reply);
   }
   // Only this extension's own control page may command the worker.
   if (sender.id !== chrome.runtime.id || !sender.url || sender.url.split(/[?#]/)[0] !== chrome.runtime.getURL('app.html')) return false;
@@ -155,7 +158,7 @@ async function loadConfig() {
 }
 
 async function start(msg, opts = {}) {
-  if (isActive()) return { ok: false, error: 'Another run is in progress.' };
+  if (isActive()) return { ok: false, error: inventoryBusy ? 'A repository list is being read. Wait for it to finish.' : 'Another run is in progress.' };
   const pending = C.remainingIds(run, queue);
   if (pending.length && !opts.next && !opts.undo) return { ok: false, error: 'Finish or discard the remaining objects first.' };
   const repo = C.validateRepo(msg.org, msg.repo);
@@ -458,6 +461,120 @@ async function applyOne(id, obs) {
   const e = new Halt(`${A.noun} could not be verified: ${last.kind === A.from ? `the object is still ${A.fromState}` : last.reason}${problem ? ` (${problem})` : ''}`);
   e.after = last.state || '';
   throw e;
+}
+
+async function inventoryProgress(tabId, payload) {
+  if (tabId == null) return;
+  try { await chrome.tabs.sendMessage(tabId, { type: 'inventoryProgress', ...payload }); } catch (e) { /* the page may have closed */ }
+}
+
+async function closeInventoryTab(org, repo) {
+  const id = inventoryTabId;
+  inventoryTabId = null;
+  if (id == null) return;
+  try {
+    const tab = await chrome.tabs.get(id);
+    if (tab && C.checkUrl(tab.url, org, repo).ok) await chrome.tabs.remove(id);
+  } catch (e) { /* already gone */ }
+}
+
+async function inventoryCall(org, repo, url, requireSize, config) {
+  if (inventoryTabId == null) throw new Error('The background stafftools tab was closed.');
+  const target = { tabId: inventoryTabId, frameIds: [0] };
+  const ctx = { org, repo, config, url, requireSize };
+  const limit = config.timing.pageTimeoutMs * 4 + 15000;
+  const invoke = () => withTimeout(chrome.scripting.executeScript({
+    target, args: ['list', ctx],
+    func: (a, c) => (globalThis.LfsPage ? globalThis.LfsPage.run(a, c) : { kind: 'missing' }),
+  }), limit);
+  try {
+    let [res] = await invoke();
+    if (res && res.result && res.result.kind === 'missing') {
+      await withTimeout(chrome.scripting.executeScript({ target, files: ['core.js', 'page.js'] }), 15000);
+      [res] = await invoke();
+    }
+    return (res && res.result) || { kind: 'lost', reason: 'No response from the background tab.' };
+  } catch (e) {
+    if (e.message === 'timeout') return { kind: 'fatal', reason: 'The background stafftools tab stopped responding.' };
+    return { kind: 'lost', reason: `Could not access the background tab: ${e.message}` };
+  }
+}
+
+async function openInventoryTab(org, repo, config) {
+  const created = await chrome.tabs.create({ url: C.pageUrl(org, repo), active: false });
+  inventoryTabId = created.id;
+  try { await chrome.tabs.update(created.id, { autoDiscardable: false }); } catch (e) { /* optional */ }
+  const started = Date.now();
+  while (Date.now() - started < config.timing.pageTimeoutMs) {
+    await sleep(POLL_MS);
+    let tab;
+    try { tab = await chrome.tabs.get(inventoryTabId); } catch (e) { throw new Error('The background stafftools tab was closed.'); }
+    if (tab.status !== 'complete' || tab.pendingUrl) continue;
+    if (!tab.url && Date.now() - started < 1500) continue;
+    const where = C.checkUrl(tab.url, org, repo);
+    if (!where.ok) throw new Error(where.reason);
+    return;
+  }
+  throw new Error('Timed out opening the background stafftools tab.');
+}
+
+async function inventory(msg, siteTabId) {
+  if (inventoryBusy) return { ok: false, error: 'A repository list is already being read.' };
+  if (loopActive || (run && ['running', 'paused', 'halted'].includes(run.status))) {
+    return { ok: false, error: 'A run is already in progress in the LFS Object Deleter. Finish or stop it first.' };
+  }
+  const parsed = C.parseRepoLink(msg.link);
+  if (!parsed.ok) return parsed;
+  const kind = msg.kind === 'size' ? 'size' : msg.kind === 'ids' ? 'ids' : '';
+  if (!kind) return { ok: false, error: 'Unknown inventory request.' };
+  const config = await loadConfig();
+  inventoryBusy = true;
+  const objects = [];
+  const seenUrls = new Set();
+  let page = 0;
+  let url = C.pageUrl(parsed.org, parsed.repo);
+  try {
+    await inventoryProgress(siteTabId, { page: 0, objects: 0, message: 'Opening the stafftools list…' });
+    await openInventoryTab(parsed.org, parsed.repo, config);
+    while (url) {
+      page += 1;
+      if (page > C.MAX_INVENTORY_PAGES) return { ok: false, error: `Stopped after ${C.MAX_INVENTORY_PAGES} pages.`, page };
+      if (seenUrls.has(url)) return { ok: false, error: `Stopped while reading page ${page}: the Next link repeated a page that was already read.`, page };
+      seenUrls.add(url);
+      await inventoryProgress(siteTabId, { page, objects: objects.length, message: `Reading page ${page}…` });
+      let listed = null;
+      let errors = 0;
+      for (;;) {
+        listed = await inventoryCall(parsed.org, parsed.repo, url, kind === 'size', config);
+        if (listed.kind === 'listed') break;
+        if (listed.kind === 'fatal') return { ok: false, error: `Stopped while reading page ${page}: ${listed.reason}`, page };
+        errors += 1;
+        if (errors >= config.limits.maxConsecutiveErrors) {
+          return { ok: false, error: `Stopped while reading page ${page}: ${listed.reason || 'the page could not be read'}`, page };
+        }
+        await inventoryProgress(siteTabId, { page, objects: objects.length, message: `Reading page ${page} failed (${listed.reason || listed.kind}). Retrying…` });
+        await sleep(config.timing.retryDelayMs);
+      }
+      for (const item of listed.objects) objects.push(item);
+      if (objects.length > C.MAX_INVENTORY_OBJECTS) return { ok: false, error: `Stopped while reading page ${page}: more than ${C.MAX_INVENTORY_OBJECTS} objects were listed.`, page };
+      url = listed.nextUrl;
+    }
+    const summary = C.summarizeInventory(objects);
+    if (kind === 'size' && summary.count && objects.some((item) => item.sizeBytes == null)) {
+      return { ok: false, error: 'Stopped after reading the list: at least one object had no size.', page };
+    }
+    await inventoryProgress(siteTabId, { page, objects: summary.count, message: 'Finished reading the list.', done: true });
+    return {
+      ok: true, kind, org: parsed.org, repo: parsed.repo, pages: page,
+      ids: summary.ids, count: summary.count, bytes: summary.bytes, exact: summary.exact,
+      archived: summary.archived, text: summary.text, sizeLabel: C.formatBytes(summary.bytes),
+    };
+  } catch (e) {
+    return { ok: false, error: page ? `Stopped while reading page ${page}: ${e.message}` : e.message, page: page || 1 };
+  } finally {
+    await closeInventoryTab(parsed.org, parsed.repo);
+    inventoryBusy = false;
+  }
 }
 
 // Tabs of the website that were open before install or update have no working bridge.

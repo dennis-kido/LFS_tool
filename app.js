@@ -204,4 +204,151 @@
     if (result.ok) showHandoff("The IDs are filled in on the LFS Object Deleter tab.", "ok");
     else showHandoff(String(result.error || "The IDs could not be sent."), "error");
   });
+
+  var repoLink = document.getElementById("repo-link");
+  var repoInfo = document.getElementById("repo-info");
+  var listObjects = document.getElementById("list-objects");
+  var totalStorage = document.getElementById("total-storage");
+  var inventoryStatus = document.getElementById("inventory-status");
+  var inventoryResult = document.getElementById("inventory-result");
+  var inventoryRepo = document.getElementById("inventory-repo");
+  var inventoryCount = document.getElementById("inventory-count");
+  var inventorySizeWrap = document.getElementById("inventory-size-wrap");
+  var inventorySize = document.getElementById("inventory-size");
+  var inventoryNote = document.getElementById("inventory-note");
+  var downloadInventory = document.getElementById("download-inventory");
+  var inventory = null;
+  var inventoryBusy = false;
+
+  function showInventoryStatus(message, kind) {
+    inventoryStatus.hidden = false;
+    inventoryStatus.className = "handoff-status " + (kind || "");
+    inventoryStatus.textContent = message;
+  }
+
+  function showInventoryMissing(outdated) {
+    inventoryStatus.hidden = false;
+    inventoryStatus.className = "handoff-status error";
+    inventoryStatus.textContent = outdated
+      ? "Your LFS Object Deleter extension is out of date. These repository actions need version 1.11.0 or later. "
+      : "Install or update the LFS Object Deleter extension in this Chrome profile to continue. ";
+    var link = document.createElement("a");
+    link.href = "guide.html#install";
+    link.textContent = outdated ? "See how to update it" : "See how to install or update it";
+    inventoryStatus.appendChild(link);
+    inventoryStatus.appendChild(document.createTextNode(". If it is already installed, reload this page."));
+  }
+
+  function parsedRepo() {
+    return window.LfsCore
+      ? window.LfsCore.parseRepoLink(repoLink.value)
+      : { ok: false, error: "This page did not load fully. Reload it and try again." };
+  }
+
+  function validateRepo() {
+    var parsed = parsedRepo();
+    repoInfo.className = "repo-info";
+    if (parsed.ok) {
+      var name = document.createElement("strong");
+      name.textContent = parsed.org + "/" + parsed.repo;
+      repoInfo.textContent = "Repository: ";
+      repoInfo.appendChild(name);
+    } else {
+      var typed = !!repoLink.value.trim();
+      repoInfo.className = typed ? "repo-info bad" : "repo-info";
+      repoInfo.textContent = typed ? parsed.error : "Paste a GitHub or stafftools link, or type org/repo.";
+    }
+    listObjects.disabled = inventoryBusy || !parsed.ok;
+    totalStorage.disabled = inventoryBusy || !parsed.ok;
+    return parsed;
+  }
+
+  function extensionReady() {
+    var root = document.documentElement;
+    if (!root.hasAttribute("data-lfs-deleter")) {
+      showInventoryMissing(false);
+      return false;
+    }
+    if (!root.hasAttribute("data-lfs-deleter-inventory")) {
+      showInventoryMissing(true);
+      return false;
+    }
+    return true;
+  }
+
+  function startInventory(kind) {
+    var parsed = validateRepo();
+    if (!parsed.ok || inventoryBusy) return;
+    if (!extensionReady()) return;
+    inventoryBusy = true;
+    inventory = null;
+    inventoryResult.hidden = true;
+    downloadInventory.hidden = true;
+    validateRepo();
+    showInventoryStatus(kind === "size" ? "Reading the repository list to add up object sizes…" : "Reading the repository list…", "");
+    document.dispatchEvent(new CustomEvent(kind === "size" ? "lfs-deleter:inventory-size" : "lfs-deleter:inventory", {
+      detail: JSON.stringify({ link: repoLink.value }),
+    }));
+  }
+
+  repoLink.addEventListener("input", validateRepo);
+  listObjects.addEventListener("click", function () { startInventory("ids"); });
+  totalStorage.addEventListener("click", function () { startInventory("size"); });
+
+  document.addEventListener("lfs-deleter:inventory-progress", function (event) {
+    var progress;
+    try { progress = JSON.parse(event.detail); } catch (err) { return; }
+    if (!progress || !inventoryBusy) return;
+    showInventoryStatus(progress.message || ("Reading page " + progress.page + "…"), "");
+  });
+
+  document.addEventListener("lfs-deleter:inventory-result", function (event) {
+    var result;
+    try { result = JSON.parse(event.detail); } catch (err) { return; }
+    inventoryBusy = false;
+    validateRepo();
+    if (!result) return;
+    if (!result.ok) {
+      inventoryResult.hidden = true;
+      showInventoryStatus(String(result.error || "The repository list could not be read."), "error");
+      return;
+    }
+    inventory = result;
+    inventoryRepo.textContent = result.org + "/" + result.repo;
+    inventoryCount.textContent = String(result.count);
+    inventorySizeWrap.hidden = result.kind !== "size";
+    if (result.kind === "size") {
+      inventorySize.textContent = result.bytes + " bytes (" + result.sizeLabel + ")";
+    }
+    var pages = result.pages === 1 ? "1 page" : result.pages + " pages";
+    var archived = result.archived
+      ? " " + result.archived + " archived object" + (result.archived === 1 ? "" : "s") + " in the list " + (result.archived === 1 ? "is" : "are") + " included."
+      : "";
+    if (result.kind === "size") {
+      inventoryNote.textContent = result.exact
+        ? "Read " + pages + ". The total uses exact byte sizes from the list." + archived
+        : "Read " + pages + ". The total is calculated from the sizes shown on the list (KB, MB, GB, and so on), using 1024-byte units." + archived;
+      downloadInventory.hidden = true;
+      showInventoryStatus(
+        "Finished. " + result.count + " LFS object" + (result.count === 1 ? "" : "s") + " use " + result.bytes + " bytes (" + result.sizeLabel + ").",
+        "ok"
+      );
+    } else {
+      inventoryNote.textContent = "Read " + pages + ". The TXT file has one bare object ID per line." + archived;
+      downloadInventory.hidden = false;
+      showInventoryStatus(
+        "Finished. Found " + result.count + " unique LFS object" + (result.count === 1 ? "" : "s") + ". The TXT file is ready to download.",
+        "ok"
+      );
+      if (result.count) downloadText(result.org + "-" + result.repo + ".lfs-objects.txt", result.text);
+    }
+    inventoryResult.hidden = false;
+  });
+
+  downloadInventory.addEventListener("click", function () {
+    if (!inventory || inventory.kind !== "ids") return;
+    downloadText(inventory.org + "-" + inventory.repo + ".lfs-objects.txt", inventory.text);
+  });
+
+  validateRepo();
 })();

@@ -15,3 +15,10 @@ python3 -m lfs_tool <customer-file>
 ```
 
 Chrome extension for deleting a list of objects on stafftools: see [extension/README.md](extension/README.md).
+
+The homepage can also ask the extension to walk every page of a repository's stafftools large files list:
+
+- **LFS objects in a repository** downloads a TXT file of every listed object ID, one bare 64-character lowercase SHA-256 hex per line.
+- **Total LFS storage used by a repository** adds up the listed object sizes and shows the object count.
+
+Both actions use the signed-in stafftools session through the extension. They include Available objects and any Archived objects that appear in the same list. They do not delete, restore, or purge anything. If a page fails, the walk stops and reports that page.

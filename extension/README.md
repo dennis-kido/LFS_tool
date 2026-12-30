@@ -2,7 +2,9 @@
 
 Deletes or restores a list of Git LFS objects one by one on
 `https://admin.github.com/stafftools/repositories/<org>/<repo>/large_files`,
-using the session you are already signed in with.
+using the session you are already signed in with. The website can also ask
+this extension to walk every page of that list and return the object IDs and
+sizes.
 
 ## Install
 
@@ -26,6 +28,7 @@ The **Docs** link in the extension opens the full guide (`guide.html` on the web
    - The customer understands LFS objects are stored per repository network, so forks that reference the same objects will also lose them.
 5. To undo a finished delete run, click **Restore … deleted objects**. To restore any list, choose **Restore** mode.
 6. Use **Pause**, **Resume** and **Stop** at any time, and **Download results (CSV)** for the per-object log.
+7. On the website, **LFS objects in a repository** and **Total LFS storage used by a repository** read the same list through this extension. They follow **Next** until the list ends, include Available and Archived rows, and never click Delete, Restore or the Danger Zone actions.
 
 ## What it does for each ID
 
@@ -49,7 +52,7 @@ The extension never uses Purge LFS objects, Restore LFS objects, Disable, Rebuil
 
 ## Permissions
 
-A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**. It can only prefill the form. After an install or update it is also added to website tabs that are already open.
+A content script on `https://lfs-tool.denniskariuki.com` accepts IDs when the user clicks **Use with LFS Object Deleter**, and starts a read-only list walk when the user clicks **LFS objects in a repository** or **Total LFS storage used by a repository**. The list walk cannot delete or restore objects. After an install or update the content script is also added to website tabs that are already open.
 
 `storage` (run progress and settings, kept locally), `scripting`, access to `https://admin.github.com`, and access to the website so open tabs reconnect after an install or update. Its only requests are same-origin requests to stafftools made from that tab. It stores no credentials, and websites cannot start or control a run.
 

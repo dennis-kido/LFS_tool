@@ -41,10 +41,11 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
   const origin = `http://127.0.0.1:${mock.server.address().port}`;
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
   const siteServer = http.createServer((req, res) => {
-    const f = path.basename(new URL(req.url, 'http://x').pathname) || 'index.html';
-    const file = path.join(__dirname, '..', '..', f);
-    if (!TYPES[path.extname(f)] || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(f)] });
+    const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
+    const file = path.normalize(path.join(__dirname, '..', '..', rel));
+    const root = path.join(__dirname, '..', '..');
+    if (!file.startsWith(root) || !TYPES[path.extname(file)] || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] });
     res.end(fs.readFileSync(file));
   });
   await new Promise((r) => siteServer.listen(0, r));
@@ -128,13 +129,13 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       }
       await until(() => true);
     }
-    async function test(name, fn) {
+    async function test(name, fn, opts = {}) {
       const t = Date.now();
       try {
         await fn();
         assert.deepEqual(mock.forbidden, [], 'forbidden control was used');
-        assert.ok(opened <= 1, `opened ${opened} tabs`);
-        assert.ok(mock.navigations <= 2, `${mock.navigations} page navigations`);
+        assert.ok(opened <= (opts.opened || 1), `opened ${opened} tabs`);
+        assert.ok(mock.navigations <= (opts.navigations || 2), `${mock.navigations} page navigations`);
         const tabs = await app.evaluate(async () => ({ me: await chrome.tabs.getCurrent(), all: await chrome.tabs.query({ active: true }) }));
         assert.ok(tabs.me.active && tabs.all.length === 1, 'progress screen stayed in front');
         console.log(`ok   ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`);
@@ -593,6 +594,54 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
         assert.equal(new Set(mock.deletes).size, mock.deletes.length);
       });
     }
+    await test('homepage lists repository objects and totals size', async () => {
+      await fresh({ pageSize: 5, duplicate: true, exactSize: true });
+      const ids = [];
+      let bytes = 0;
+      for (let i = 0; i < 12; i++) {
+        const size = 1500 + i * 100;
+        ids.push(mock.add(i, i === 3 ? 'Archived' : 'Available', '', size));
+        bytes += size;
+      }
+      const home = await context.newPage();
+      await home.goto(site);
+      await home.fill('#repo-link', 'https://admin.github.com/stafftools/repositories/example-org/example-repo/large_files');
+      assert.equal(await home.textContent('#repo-info'), 'Repository: example-org/example-repo');
+      const [download] = await Promise.all([home.waitForEvent('download'), home.click('#list-objects')]);
+      await home.waitForFunction(() => /Finished/.test(document.getElementById('inventory-status').textContent));
+      const text = fs.readFileSync(await download.path(), 'utf8');
+      const listed = text.trim().split('\n');
+      assert.equal(listed.length, 12);
+      assert.deepEqual([...listed].sort(), [...ids].sort());
+      assert.match(text, /^[0-9a-f]{64}(?:\n[0-9a-f]{64})*\n$/);
+      assert.match(await home.textContent('#inventory-note'), /archived/);
+      assert.equal(mock.deletes.length, 0);
+      assert.equal(mock.forbidden.length, 0);
+
+      await home.click('#total-storage');
+      await home.waitForFunction(() => /Finished/.test(document.getElementById('inventory-status').textContent) && /bytes/.test(document.getElementById('inventory-status').textContent));
+      assert.equal(await home.textContent('#inventory-count'), '12');
+      assert.match(await home.textContent('#inventory-size'), new RegExp(`^${bytes} bytes`));
+      await home.close();
+      opened = 0;
+    }, { opened: 3, navigations: 2 });
+
+    await test('homepage stops and names the failed list page', async () => {
+      await fresh({ pageSize: 5 });
+      const ids = [];
+      for (let i = 0; i < 8; i++) ids.push(mock.add(i));
+      ids.sort();
+      mock.opts.failStart = ids[4];
+      const home = await context.newPage();
+      await home.goto(site);
+      await home.fill('#repo-link', 'example-org/example-repo');
+      await home.click('#list-objects');
+      await home.waitForFunction(() => /Stopped while reading page 2/.test(document.getElementById('inventory-status').textContent), { timeout: 20000 });
+      assert.equal(await home.locator('#inventory-result').isHidden(), true);
+      await home.close();
+      opened = 0;
+    }, { opened: 2, navigations: 1 });
+
     await test('no errors in the control page', async () => assert.deepEqual(pageErrors, []));
     await test('updating the extension reconnects open website tabs', async () => {
       const home = await context.newPage();
