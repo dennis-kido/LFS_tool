@@ -398,7 +398,8 @@ async function drive() {
       run.inflight = null;
     }
 
-    if (obs.kind === 'not_found') await record(id, 'not_found', { detail: obs.reason });
+    if (obs.kind === 'gone') await record(id, 'already_deleted', { detail: obs.reason });
+    else if (obs.kind === 'not_found') await record(id, 'not_found', { detail: obs.reason });
     else if (obs.kind === A.to) await record(id, A.skipped, { before: obs.state, after: obs.state, detail: `Already ${A.toState}; skipped.` });
     else if (obs.kind === A.from) {
       if (C.actionFor(run.mode) && run.confirmed === true) await applyOne(id, obs);

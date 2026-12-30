@@ -242,6 +242,8 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       ['login redirect', { redirect: '/login' }, (m) => m.add(1), /login/, 0],
       ['off-site redirect', { redirect: `${origin.replace('127.0.0.1', 'localhost')}/login` }, (m) => m.add(1), /left/, 0],
       ['other repository', { redirect: '/stafftools/repositories/example-org/other/large_files' }, (m) => m.add(1), /Unexpected page/, 0],
+      ['repository page not found', { listMissing: true }, (m) => m.add(1), /Unexpected page \(HTTP 404\)/, 0],
+      ['unrecognised object 404', { missing: '404-other' }, () => fakeId('missing'), /Unexpected page \(HTTP 404\)/, 0],
       ['repeated errors', { failures: 10 }, (m) => m.add(1), /3 consecutive/, 0],
     ];
     for (const [name, opts, make, re, deletes] of halts) {
@@ -256,6 +258,39 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
         assert.ok(!mock.log.some((l) => l.includes(fakeId(99))));
       });
     }
+
+    await test('a missing object lookup continues with the next object', async () => {
+      await fresh({ missing: '404' });
+      const gone = fakeId('already-gone');
+      const next = mock.add(2);
+      await begin([gone, next]);
+      const r = await settled();
+      assert.equal(r.status, 'completed', r.message);
+      assert.deepEqual(statuses(r), ['already_deleted', 'deleted']);
+      assert.equal(r.results[0].id, gone);
+      assert.match(r.results[0].detail, /already deleted/);
+      assert.match(r.results[0].detail, /HTTP 404/);
+      assert.deepEqual(mock.deletes, [next]);
+      assert.match(await app.textContent('#results'), /Already deleted/);
+      assert.match(await app.textContent('#stats'), /Already deleted/);
+      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
+      const csv = fs.readFileSync(await dl.path(), 'utf8');
+      assert.match(csv, new RegExp(`${gone},already_deleted,.*,This object is already deleted`));
+      assert.match(csv, new RegExp(`${next},deleted,`));
+    });
+
+    await test('a missing restore lookup continues with the next object', async () => {
+      await fresh({ missing: '404' });
+      const gone = fakeId('already-gone');
+      const next = mock.add(2, 'Archived');
+      await begin([gone, next], 'restore');
+      const r = await settled();
+      assert.equal(r.status, 'completed', r.message);
+      assert.deepEqual(statuses(r), ['already_deleted', 'restored']);
+      assert.match(r.results[0].detail, /already deleted/);
+      assert.deepEqual(mock.restores, [next]);
+      assert.match(await app.textContent('#stats'), /Already deleted/);
+    });
 
     await test('recovers from a transient error', async () => {
       await fresh({ failures: 1 });

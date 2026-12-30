@@ -58,6 +58,19 @@ test('validateRepo', () => {
   for (const [o, r] of [['', 'r'], ['o', ''], ['o/x', 'r'], ['o', '..'], ['o', 'a/b'], ['o', 'a?b'], ['-o', 'r']]) assert.equal(C.validateRepo(o, r).ok, false);
 });
 
+test('objectLookupNotFound only accepts the object lookup page', () => {
+  const href = C.pageUrl('o', 'r', A);
+  const reason = C.objectLookupNotFound(404, 'Page not found · GitHub', 'Page not found', href, 'o', 'r', A);
+  assert.match(reason, /already deleted/);
+  assert.match(reason, /HTTP 404/);
+  assert.equal(C.objectLookupNotFound(200, 'Page not found · GitHub', 'Page not found', href, 'o', 'r', A), '');
+  assert.equal(C.objectLookupNotFound(404, 'Unavailable', 'Something else went wrong', href, 'o', 'r', A), '');
+  assert.match(C.objectLookupNotFound(404, 'Page not found · GitHub', 'Page not found', C.pageUrl('o', 'r'), 'o', 'r', A), /already deleted/);
+  assert.equal(C.objectLookupNotFound(404, 'Page not found · GitHub', 'Page not found', C.pageUrl('o', 'r'), 'o', 'r', ''), '');
+  assert.equal(C.objectLookupNotFound(404, 'Page not found · GitHub', 'Page not found', C.pageUrl('o', 'r', B), 'o', 'r', A), '');
+  assert.equal(C.objectLookupNotFound(404, 'Page not found · GitHub', 'Page not found', 'https://admin.github.com/login', 'o', 'r', A), '');
+});
+
 test('checkUrl', () => {
   const u = C.pageUrl('o', 'r', A);
   assert.equal(u, `https://admin.github.com/stafftools/repositories/o/r/large_files?oid=${A}`);
