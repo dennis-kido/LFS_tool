@@ -82,7 +82,8 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       }
     };
     const settled = (ms) => until((r) => r.status !== 'running', ms);
-    const statuses = (r) => r.results.map((x) => x.status);
+    const statuses = (r) => (r.priorResults || []).concat(r.results).map((x) => x.status);
+    const Cids = (r) => (r.priorIds || []).concat(r.ids);
 
     async function fresh(opts, config = FAST) {
       const r = await getRun();
@@ -426,9 +427,10 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       });
     }
 
-    if (!FULL) await test('long lists run in confirmed batches', async () => {
+    if (!FULL) await test('a delete list longer than 500 continues past the first batch', async () => {
       await fresh();
-      const ids = Array.from({ length: 13 }, (_, i) => mock.add(100 + i));
+      const ids = Array.from({ length: 13 }, (_, i) => mock.add(100 + i, i === 11 ? 'Archived' : 'Available'));
+      ids[12] = fakeId('missing-batch');
       const home = await context.newPage();
       await home.goto(site);
       await home.setInputFiles('#file-input', { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from(ids.join('\n')) });
@@ -437,50 +439,61 @@ const FAST = { timing: { delayBetweenObjectsMs: 0, delayBetweenActionsMs: 0, ret
       await home.close();
       await app.fill('#repolink', 'https://admin.github.com/stafftools/repositories/example-org/example-repo/large_files');
       await app.check('input[value="delete"]');
-      assert.match(await app.textContent('#batchinfo'), /2 batches.*first 10 now.*remaining 3 in a second run/);
+      assert.match(await app.textContent('#batchinfo'), /2 batches of up to 10.*whole list.*continue automatically/);
       await app.click('#start');
-      assert.equal(await app.textContent('#c-count'), '10 LFS objects');
+      assert.equal(await app.textContent('#c-count'), '13 LFS objects');
+      assert.match(await app.textContent('#c-batch'), /whole list will be deleted in 2 batches of up to 10/);
+      assert.doesNotMatch(await app.textContent('#c-batch'), /later run/);
+      assert.equal(await app.textContent('#c-ok'), 'Delete 13 objects');
       await accept(4);
-      let r = await settled();
-      assert.equal(r.ids.length, 10);
-      assert.equal(mock.deletes.length, 10);
+      await until((r) => r.batch && r.batch.number === 2);
+      assert.match(await app.textContent('#run-meta'), /Batch 2 of 2/);
+      assert.match(await app.textContent('#count'), /of 13 processed/);
+      const r = await settled();
+      assert.equal(r.status, 'completed', r.message);
+      assert.equal(r.batch.number, 2);
+      assert.deepEqual(Cids(r), ids);
+      assert.deepEqual(statuses(r), ids.map((id, i) => (i === 11 ? 'already_deleted' : i === 12 ? 'not_found' : 'deleted')));
+      assert.equal(mock.deletes.length, 11);
+      assert.ok(mock.deletes.includes(ids[10]));
+      assert.equal(mock.objects.get(ids[11]).state, 'Archived');
+      assert.match(await app.textContent('#message'), /Run complete\. All 13 objects were processed/);
+      assert.ok(await app.isHidden('#queue'));
+      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download')]);
+      const csv = fs.readFileSync(await dl.path(), 'utf8').trim().split('\r\n');
+      assert.equal(csv.length, 14);
+      assert.match(csv[11], new RegExp(`${ids[10]},deleted,`));
+      assert.match(csv[13], new RegExp(`${ids[12]},not_found,`));
+      await app.click('#clear');
+      await app.waitForSelector('#setup');
+      opened = 0;
+      mock.navigations = 0;
+    });
 
-      await app.click('#discard');
-      assert.equal(await app.locator('#confirm input:visible').count(), 1);
-      await app.click('#c-cancel');
-      await app.reload();
-      await app.waitForSelector('#queue');
-      assert.ok(await app.isHidden('#clear'));
-      const key = r.batch.key;
-      for (const msg of [{ type: 'nextBatch', key }, { type: 'clear' }]) assert.equal((await app.evaluate((m) => chrome.runtime.sendMessage(m), msg)).ok, false);
-      const [dl] = await Promise.all([app.waitForEvent('download'), app.click('#download-rest')]);
-      assert.equal(fs.readFileSync(await dl.path(), 'utf8').trim(), ids.slice(10).join('\n'));
-
-      // The next batch stops on a problem; what it did not finish is kept.
-      mock.objects.get(ids[11]).state = 'Pending';
-      const next = async (n) => {
-        await app.click('#next');
-        assert.match(await app.textContent('#c-count'), new RegExp(`^${n} LFS`));
-        await accept(4);
-        await until((x) => x.ids.length === n && x.status !== 'running');
-        return getRun();
-      };
-      r = await next(3);
-      assert.equal(r.status, 'halted');
-      assert.equal(r.mode, 'delete');
-      assert.equal(r.repo, 'example-repo');
-      await app.click('#stop');
-      await app.waitForSelector('#queue');
-      assert.match(await app.textContent('#queue-text'), /^2 objects remaining/);
-
-      // Undoing a batch keeps the queue too.
-      await app.click('#restore');
+    if (!FULL) await test('a restore list longer than 500 continues past the first batch', async () => {
+      await fresh();
+      const ids = Array.from({ length: 13 }, (_, i) => mock.add(300 + i, i === 11 ? 'Available' : 'Archived'));
+      ids[12] = fakeId('missing-restore');
+      await app.fill('#ids', ids.join('\n'));
+      await app.check('input[value="restore"]');
+      assert.match(await app.textContent('#batchinfo'), /2 batches of up to 10.*whole list.*continue automatically/);
+      await app.click('#start');
+      assert.equal(await app.textContent('#c-count'), '13 LFS objects');
+      assert.match(await app.textContent('#c-batch'), /whole list will be restored in 2 batches of up to 10/);
+      assert.doesNotMatch(await app.textContent('#c-batch'), /later run/);
+      assert.equal(await app.textContent('#c-ok'), 'Restore 13 objects');
       await accept(1);
-      await until((x) => x.mode === 'restore' && x.status === 'completed');
-      mock.objects.get(ids[11]).state = 'Available';
-      r = await next(2);
-      assert.equal(r.status, 'completed');
-      assert.deepEqual(r.ids, ids.slice(11));
+      await until((r) => r.mode === 'restore' && r.batch && r.batch.number === 2);
+      assert.match(await app.textContent('#run-meta'), /Batch 2 of 2/);
+      assert.match(await app.textContent('#count'), /of 13 processed/);
+      const r = await settled();
+      assert.equal(r.status, 'completed', r.message);
+      assert.deepEqual(Cids(r), ids);
+      assert.deepEqual(statuses(r), ids.map((id, i) => (i === 11 ? 'already_available' : i === 12 ? 'not_found' : 'restored')));
+      assert.equal(mock.restores.length, 11);
+      assert.ok(mock.restores.includes(ids[10]));
+      assert.equal(mock.deletes.length, 0);
+      assert.match(await app.textContent('#message'), /Run complete\. All 13 objects were processed/);
       assert.ok(await app.isHidden('#queue'));
       await app.click('#clear');
       await app.waitForSelector('#setup');

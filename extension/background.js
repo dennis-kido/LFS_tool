@@ -169,25 +169,31 @@ async function start(msg, opts = {}) {
   if (msg.mode !== 'dry' && !action) return { ok: false, error: 'Unknown mode.' };
   const ids = parsed.ids.slice(0, C.MAX_IDS);
   const later = parsed.ids.slice(C.MAX_IDS);
+  const continues = C.autoContinues(msg.mode);
   if (action || opts.next) {
     const c = msg.confirm || {};
-    if (c.repo !== `${repo.org}/${repo.repo}` || c.count !== ids.length || c.mode !== msg.mode) return { ok: false, error: `${action ? action.noun : 'The next batch'} was not confirmed for this repository and count.` };
+    const expected = continues ? parsed.ids.length : ids.length;
+    if (c.repo !== `${repo.org}/${repo.repo}` || c.count !== expected || c.mode !== msg.mode) return { ok: false, error: `${action ? action.noun : 'The next batch'} was not confirmed for this repository and count.` };
   }
   const config = await loadConfig();
   const startedAt = now();
   let batch = null;
-  if (opts.undo) {
+  const leftover = opts.undo && queue && pending.length
+    ? { key: queue.key, org: queue.org, repo: queue.repo, mode: queue.mode, number: queue.number, total: queue.total, later: pending }
+    : null;
+  if (opts.undo && !later.length) {
     // Keep any unfinished batches while an undo run replaces the results.
-    if (queue) queue = pending.length ? { ...queue, later: pending } : null;
+    queue = leftover;
   } else if (opts.next || later.length) {
-    const number = opts.next ? queue.number + 1 : 1;
+    const number = opts.next && !continues ? queue.number + 1 : 1;
     const total = number + Math.ceil(later.length / C.MAX_IDS);
-    queue = { key: `${startedAt}-${number}`, org: repo.org, repo: repo.repo, mode: msg.mode, number, total, later };
+    const held = leftover || (opts.next && queue && queue.held) || null;
+    queue = { key: `${startedAt}-${number}`, org: repo.org, repo: repo.repo, mode: msg.mode, number, total, later, ...(held ? { held } : {}) };
     batch = { key: queue.key, number, total, later: later.length };
-  } else queue = null;
+  } else queue = leftover;
   run = {
     org: repo.org, repo: repo.repo, mode: msg.mode, confirmed: !!action,
-    ids, batch, index: 0, results: [], issue: null, inflight: null,
+    ids, batch, index: 0, results: [], priorIds: [], priorResults: [], issue: null, inflight: null,
     status: 'running', step: 'Opening repository page', message: '', errors: 0,
     tabId: null, config, startedAt, finishedAt: null, updatedAt: startedAt,
   };
@@ -377,42 +383,74 @@ async function record(id, status, fields) {
   run.inflight = null;
 }
 
+async function advanceBatch() {
+  const nextIds = queue.later.slice(0, C.MAX_IDS);
+  const later = queue.later.slice(C.MAX_IDS);
+  queue.number += 1;
+  queue.later = later;
+  run.priorIds = (run.priorIds || []).concat(run.ids);
+  run.priorResults = (run.priorResults || []).concat(run.results);
+  run.ids = nextIds;
+  run.index = 0;
+  run.results = [];
+  run.issue = null;
+  run.inflight = null;
+  run.batch = { key: queue.key, number: queue.number, total: queue.total, later: later.length };
+  run.step = `Starting batch ${queue.number} of ${queue.total}`;
+  run.message = '';
+  await chrome.storage.local.set({ run, queue });
+}
+
 async function drive() {
   await step('Opening repository page');
   await openTab();
   const t = run.config.timing;
-  while (run.index < run.ids.length) {
-    checkpoint();
-    const id = run.ids[run.index];
-    await step('Searching');
-    const obs = await lookup(id, false);
+  for (;;) {
+    while (run.index < run.ids.length) {
+      checkpoint();
+      const id = run.ids[run.index];
+      await step('Searching');
+      const obs = await lookup(id, false);
 
-    const A = act();
-    if (run.inflight && run.inflight.id === id) {
-      if (obs.kind === A.to) {
-        await record(id, A.done, { before: run.inflight.before, after: obs.state, detail: `Verified ${A.toState} after resuming.` });
-        await afterObject();
-        continue;
+      const A = act();
+      if (run.inflight && run.inflight.id === id) {
+        if (obs.kind === A.to) {
+          await record(id, A.done, { before: run.inflight.before, after: obs.state, detail: `Verified ${A.toState} after resuming.` });
+          await afterObject();
+          continue;
+        }
+        if (obs.kind !== A.from) throw haltFrom(obs, `Could not verify the earlier ${A.label} attempt`);
+        run.inflight = null;
       }
-      if (obs.kind !== A.from) throw haltFrom(obs, `Could not verify the earlier ${A.label} attempt`);
-      run.inflight = null;
-    }
 
-    if (obs.kind === 'gone') await record(id, 'already_deleted', { detail: obs.reason });
-    else if (obs.kind === 'not_found') await record(id, 'not_found', { detail: obs.reason });
-    else if (obs.kind === A.to) await record(id, A.skipped, { before: obs.state, after: obs.state, detail: `Already ${A.toState}; skipped.` });
-    else if (obs.kind === A.from) {
-      if (C.actionFor(run.mode) && run.confirmed === true) await applyOne(id, obs);
-      else await record(id, 'found', { before: obs.state, detail: 'Dry run: would be deleted.' });
-    } else throw haltFrom(obs);
-    await afterObject();
+      if (obs.kind === 'gone') await record(id, 'already_deleted', { detail: obs.reason });
+      else if (obs.kind === 'not_found') await record(id, 'not_found', { detail: obs.reason });
+      else if (obs.kind === A.to) await record(id, A.skipped, { before: obs.state, after: obs.state, detail: `Already ${A.toState}; skipped.` });
+      else if (obs.kind === A.from) {
+        if (C.actionFor(run.mode) && run.confirmed === true) await applyOne(id, obs);
+        else await record(id, 'found', { before: obs.state, detail: 'Dry run: would be deleted.' });
+      } else throw haltFrom(obs);
+      await afterObject();
+    }
+    if (C.autoContinues(run.mode) && queue && queue.later && queue.later.length) {
+      checkpoint();
+      await advanceBatch();
+      await wait(t.delayBetweenObjectsMs);
+      continue;
+    }
+    break;
   }
   run.status = 'completed';
   run.step = '';
   run.message = 'Run complete.';
   run.finishedAt = now();
+  if (C.autoContinues(run.mode)) queue = queue && queue.held ? queue.held : null;
   await closeTab();
-  await save();
+  if (queue) await chrome.storage.local.set({ run, queue });
+  else {
+    await chrome.storage.local.remove('queue');
+    await save();
+  }
 
   async function afterObject() {
     run.step = '';

@@ -12,7 +12,7 @@
   const DELETE_LABEL = 'Delete';
   const RESTORE_LABEL = 'Restore';
   const ID_RE = /^[0-9a-f]{64}$/;
-  const MAX_IDS = 500; // per run; longer lists are split into batches
+  const MAX_IDS = 500; // per batch; longer delete and restore lists continue automatically
   const MAX_TOTAL_IDS = 50000; // keeps the stored queue well inside the storage quota
   const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 
@@ -316,11 +316,19 @@
     restore: { label: RESTORE_LABEL, noun: 'Restore', doing: 'Restoring', verb: 'restore', from: 'archived', to: 'available', fromState: STATE_ARCHIVED, toState: STATE_AVAILABLE, done: 'restored', skipped: 'already_available' },
   };
   const actionFor = (mode) => (mode === 'delete' || mode === 'restore' ? ACTIONS[mode] : null);
+  const autoContinues = (mode) => mode === 'delete' || mode === 'restore';
+
+  function runIds(run) {
+    return ((run && run.priorIds) || []).concat((run && run.ids) || []);
+  }
+  function runResults(run) {
+    return ((run && run.priorResults) || []).concat((run && run.results) || []);
+  }
 
   // Objects a finished delete run removed, including any whose outcome was not verified.
   function restorableIds(run) {
     if (!run || run.mode !== 'delete' || !['completed', 'stopped'].includes(run.status)) return [];
-    return run.results.filter((r) => r.status === 'deleted' || r.status === 'unverified').map((r) => r.id);
+    return runResults(run).filter((r) => r.status === 'deleted' || r.status === 'unverified').map((r) => r.id);
   }
 
   // IDs still to process in a batched list: anything left in an unfinished batch, then later batches.
@@ -331,13 +339,15 @@
   }
 
   function summarize(run) {
+    const ids = runIds(run);
+    const results = runResults(run);
     const counts = {};
     for (const k of Object.keys(RESULT_LABELS)) counts[k] = 0;
-    for (const r of run.results) counts[r.status] = (counts[r.status] || 0) + 1;
-    let recorded = run.results.length;
+    for (const r of results) counts[r.status] = (counts[r.status] || 0) + 1;
+    let recorded = results.length;
     if (run.issue) { counts[run.issue.status]++; recorded++; }
-    counts.pending = run.ids.length - recorded;
-    return { total: run.ids.length, done: run.index, counts };
+    counts.pending = ids.length - recorded;
+    return { total: ids.length, done: ((run.priorIds || []).length) + run.index, counts };
   }
 
   function csvCell(v) {
@@ -348,8 +358,10 @@
 
   function toCsv(run) {
     const rows = [['index', 'repository', 'mode', 'object_id', 'result', 'state_before', 'state_after', 'detail', 'timestamp_utc']];
-    run.ids.forEach((id, i) => {
-      const r = run.results[i] || (run.issue && run.issue.id === id ? run.issue : { status: 'pending' });
+    const ids = runIds(run);
+    const results = runResults(run);
+    ids.forEach((id, i) => {
+      const r = results[i] || (run.issue && run.issue.id === id ? run.issue : { status: 'pending' });
       rows.push([i + 1, `${run.org}/${run.repo}`, run.mode, id, r.status, r.before, r.after, r.detail, r.at]);
     });
     return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -563,7 +575,7 @@
   }
 
   const api = {
-    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
+    ORIGIN, SITE_ORIGIN, STATE_AVAILABLE, STATE_ARCHIVED, DELETE_LABEL, RESTORE_LABEL, actionFor, autoContinues, runIds, runResults, restorableIds, ID_RE, MAX_IDS, MAX_TOTAL_IDS, MAX_INPUT_BYTES, remainingIds,
     DEFAULT_CONFIG, RANGES, RESULT_LABELS, FORBIDDEN_CONFIRM_RE, BENIGN_CONFIRM_RE, MAX_INVENTORY_PAGES, MAX_INVENTORY_OBJECTS,
     norm, lower, isForbiddenAction, findIds, confirmProblem, parseIds, validateRepo, parseRepoLink,
     pageUrl, checkUrl, objectLookupNotFound, targetProblem, mergeConfig, summarize, toCsv,

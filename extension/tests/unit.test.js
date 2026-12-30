@@ -24,11 +24,29 @@ test('parseIds rejects anything else', () => {
 
 test('remainingIds', () => {
   assert.equal(C.MAX_IDS, 500);
+  assert.equal(C.autoContinues('delete'), true);
+  assert.equal(C.autoContinues('restore'), true);
+  assert.equal(C.autoContinues('dry'), false);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "app.html"), "utf8"), /up to 500 objects per run/);
   const queue = { key: 'k', later: ['c'] };
   assert.deepEqual(C.remainingIds({ batch: { key: 'k' }, ids: [A, B], index: 1 }, queue), [B, 'c']);
   assert.deepEqual(C.remainingIds({ ids: [A], index: 0 }, queue), ['c']);
   assert.deepEqual(C.remainingIds(null, null), []);
+});
+
+test('auto-continued batches keep overall progress and CSV rows', () => {
+  const run = {
+    org: 'o', repo: 'r', mode: 'delete',
+    priorIds: [A], priorResults: [{ id: A, status: 'deleted', before: 'Available', after: 'Archived', detail: 'ok', at: 't1' }],
+    ids: [B], results: [], index: 0,
+  };
+  assert.deepEqual(C.runIds(run), [A, B]);
+  assert.deepEqual(C.summarize(run), { total: 2, done: 1, counts: { deleted: 1, already_deleted: 0, restored: 0, already_available: 0, found: 0, not_found: 0, error: 0, unverified: 0, pending: 1 } });
+  const csv = C.toCsv(run).trim().split('\r\n');
+  assert.equal(csv.length, 3);
+  assert.match(csv[1], new RegExp(`^1,o/r,delete,${A},deleted,`));
+  assert.match(csv[2], new RegExp(`^2,o/r,delete,${B},pending,`));
+  assert.deepEqual(C.restorableIds({ ...run, status: 'completed', results: [{ id: B, status: 'deleted' }], index: 1 }), [A, B]);
 });
 
 test('parseRepoLink', () => {
